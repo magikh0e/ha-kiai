@@ -1,0 +1,8 @@
+{
+  "domain": "demo_cameras",
+  "name": "Demo cameras",
+  "codeowners": [],
+  "documentation": "https://github.com/magikh0e/ha-kiai",
+  "iot_class": "calculated",
+  "version": "1.0.0"
+}

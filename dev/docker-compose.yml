@@ -12,5 +12,6 @@ services:
       - data:/config
       - ./config/configuration.yaml:/config/configuration.yaml:ro
       - ../custom_components/kiai:/config/custom_components/kiai:ro
+      - ./demo_cameras:/config/custom_components/demo_cameras:ro
 volumes:
   data:

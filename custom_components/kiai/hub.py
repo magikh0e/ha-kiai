@@ -89,6 +89,9 @@ class Hub:
         self.log: list[dict[str, Any]] = []
         self.offline: dict[str, float] = {}
         self.low_battery: dict[str, float] = {}
+        self.live_sensor: str | None = None
+        self.live_since: datetime | None = None
+        self._live_camera: str | None = None
         self._store: Store[dict[str, Any]] = Store(
             hass, c.STORAGE_VERSION, f"{c.DOMAIN}.{entry.entry_id}", private=True
         )
@@ -235,12 +238,30 @@ class Hub:
 
     @callback
     def _sensor_changed(self, event: HAEvent[EventStateChangedData]) -> None:
-        new = event.data["new_state"]
+        new, old = event.data["new_state"], event.data["old_state"]
+        # A sensor coming back online already open has not just tripped.
+        if new and old and new.state == STATE_ON and old.state == STATE_OFF:
+            self._follow(event.data["entity_id"])
         self._process(
             self.engine.update(
                 event.data["entity_id"], _status(new.state if new else None), _now()
             )
         )
+
+    @property
+    def live_camera(self) -> str | None:
+        """Return the camera to watch: the last one near a tripped sensor."""
+        if self._live_camera:
+            return self._live_camera
+        return next(iter(self.evidence.cameras_for(None)), None)
+
+    @callback
+    def _follow(self, entity_id: str) -> None:
+        """Point the live view at a tripped sensor, if a camera is near it."""
+        if camera := self.evidence.camera_near(entity_id):
+            self._live_camera = camera
+            self.live_sensor = entity_id
+            self.live_since = dt_util.utcnow()
 
     @callback
     def _tick(self, _: datetime) -> None:

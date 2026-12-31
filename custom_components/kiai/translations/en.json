@@ -89,7 +89,7 @@
           "camera_power": "Turn cameras off when people are home"
         },
         "data_description": {
-          "cameras": "Snapshots from the same area as the tripped sensor come first.",
+          "cameras": "Put each camera in the same area as the sensors it can see. The live view and snapshots then use the right one.",
           "optional_cameras": "Being offline is not reported as a problem. They are used whenever they are plugged in. Pick them under Cameras as well.",
           "privacy_switches": "Turned on while the alarm is disarmed or armed with people home, and off when away.",
           "camera_power": "Only affects cameras that support being turned off."
@@ -196,6 +196,11 @@
       },
       "hazard": {
         "name": "Hazard"
+      }
+    },
+    "camera": {
+      "live_view": {
+        "name": "Live view"
       }
     },
     "sensor": {

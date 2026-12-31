@@ -11,6 +11,7 @@ NAME: Final = "Kiaʻi"
 EVENT: Final = "kiai_event"
 STORAGE_VERSION: Final = 1
 EVIDENCE_DIR: Final = "kiai_evidence"
+LIVE_VIEW: Final = "camera.kiai_live_view"
 
 # Sensors: one option per role, holding a list of entity ids.
 CONF_ROLES: Final = {

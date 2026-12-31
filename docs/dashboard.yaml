@@ -1,7 +1,7 @@
 # An example dashboard using only built-in cards.
 # Settings > Dashboards > Add dashboard, then Edit > Raw configuration editor.
 # Change the entities under "Doors and windows", "Gates and outbuildings",
-# "Motion" and "Hazards" to yours.
+# "Motion", "Hazards" and "All cameras" to yours.
 title: Kiaʻi
 views:
 - title: Kiaʻi
@@ -148,8 +148,8 @@ views:
       - state
       - last_changed
     - type: tile
-      entity: binary_sensor.patio_door
-      name: Patio door
+      entity: binary_sensor.lanai_door
+      name: Lanai door
       state_content:
       - state
       - last_changed
@@ -187,6 +187,18 @@ views:
       - state
       - last_changed
     - type: tile
+      entity: binary_sensor.back_gate
+      name: Back gate
+      state_content:
+      - state
+      - last_changed
+    - type: tile
+      entity: binary_sensor.shed_door
+      name: Shed door
+      state_content:
+      - state
+      - last_changed
+    - type: tile
       entity: binary_sensor.garage_door
       name: Garage door
       state_content:
@@ -199,17 +211,30 @@ views:
       - state
       - last_changed
     - type: tile
-      entity: binary_sensor.workshop_door
-      name: Workshop door
+      entity: binary_sensor.lab_door
+      name: Lab door
       state_content:
       - state
       - last_changed
     - type: tile
-      entity: binary_sensor.shed_door
-      name: Shed door
+      entity: binary_sensor.grow_room_door
+      name: Grow room door
       state_content:
       - state
       - last_changed
+  - type: grid
+    cards:
+    - type: heading
+      heading: Activity
+      icon: mdi:history
+    - type: markdown
+      content: |-
+        {% set h = state_attr('sensor.kiai_last_event','history') or [] %}{% if h %}| When | What happened |
+        |:--|:--|
+        {% for e in h[:8] %}| {{ (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') }} | {{ e.message }}{{ ' *(test)*' if e.test_mode and e.kind != 'test_mode' }} |
+        {% endfor %}{% else %}Nothing yet.{% endif %}
+      grid_options:
+        columns: full
     - type: heading
       heading: Motion
       icon: mdi:motion-sensor
@@ -226,30 +251,29 @@ views:
       - state
       - last_changed
     - type: tile
+      entity: binary_sensor.kitchen_motion
+      name: Kitchen
+      state_content:
+      - state
+      - last_changed
+    - type: tile
       entity: binary_sensor.garage_motion
       name: Garage
       state_content:
       - state
       - last_changed
     - type: tile
-      entity: binary_sensor.workshop_motion
-      name: Workshop
+      entity: binary_sensor.lab_motion
+      name: Lab
       state_content:
       - state
       - last_changed
-  - type: grid
-    cards:
-    - type: heading
-      heading: Activity
-      icon: mdi:history
-    - type: markdown
-      content: |-
-        {% set h = state_attr('sensor.kiai_last_event','history') or [] %}{% if h %}| When | What happened |
-        |:--|:--|
-        {% for e in h[:12] %}| {{ (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') }} | {{ e.message }}{{ ' *(test)*' if e.test_mode and e.kind != 'test_mode' }} |
-        {% endfor %}{% else %}Nothing yet.{% endif %}
-      grid_options:
-        columns: full
+    - type: tile
+      entity: binary_sensor.grow_room_motion
+      name: Grow room
+      state_content:
+      - state
+      - last_changed
     - type: heading
       heading: Hazards
       icon: mdi:water-alert
@@ -260,8 +284,20 @@ views:
       - state
       - last_changed
     - type: tile
+      entity: binary_sensor.grow_room_leak
+      name: Grow room
+      state_content:
+      - state
+      - last_changed
+    - type: tile
       entity: binary_sensor.laundry_leak
       name: Laundry
+      state_content:
+      - state
+      - last_changed
+    - type: tile
+      entity: binary_sensor.garage_carbon_monoxide
+      name: Garage CO
       state_content:
       - state
       - last_changed
@@ -272,8 +308,121 @@ views:
       - state
       - last_changed
     - type: tile
-      entity: binary_sensor.garage_carbon_monoxide
-      name: Garage CO
+      entity: binary_sensor.lab_smoke
+      name: Lab smoke
       state_content:
       - state
       - last_changed
+  icon: mdi:shield-home
+- title: Monitor
+  path: monitor
+  icon: mdi:cctv
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Live view
+      icon: mdi:cctv
+    - type: markdown
+      content: |
+        {% set v = 'camera.kiai_live_view' %}{% set s = state_attr(v,'sensor') %}{% set t = state_attr(v,'since') -%}
+        **{{ state_attr(state_attr(v,'source') or v,'friendly_name') or 'No camera' }}**{% if s %} · {{ state_attr(s,'friendly_name') }} at {{ (t | as_datetime | as_local).strftime('%-I:%M:%S&nbsp;%p') }}{% endif %}
+      grid_options:
+        columns: full
+    - type: picture-entity
+      entity: camera.kiai_live_view
+      show_state: false
+      show_name: false
+      camera_view: live
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: heading
+      heading: Alarm
+      icon: mdi:shield-home
+    - type: markdown
+      content: |-
+        {% set p = 'alarm_control_panel.kiai' %}{% set open = state_attr('binary_sensor.kiai_ready_to_arm','open') or [] %}{% set gone = state_attr('binary_sensor.kiai_ready_to_arm','offline') or [] %}{% set skip = state_attr(p,'not_protected') or [] %}{% set t = state_attr(p,'triggered_by') %}
+        {%- if is_state(p,'triggered') %}**Alarm: {{ state_attr(t,'friendly_name') if t else 'panic button' }}**
+        {% elif is_state(p,'pending') %}**{{ state_attr(t,'friendly_name') }} opened. Disarm now.**
+        {% elif is_state(p,'disarmed') %}{% if open %}Open: **{{ open | map('state_attr','friendly_name') | join(', ') }}**
+        {% else %}Everything is closed.
+        {% endif %}{% elif skip %}Not protected: **{{ skip | map('state_attr','friendly_name') | join(', ') }}**
+        {% else %}Everything is protected.
+        {% endif %}{% if gone %}
+        Offline: **{{ gone | map('state_attr','friendly_name') | join(', ') }}**
+        {% endif %}
+      grid_options:
+        columns: full
+    - type: alarm-panel
+      entity: alarm_control_panel.kiai
+      states:
+      - arm_home
+      - arm_night
+      - arm_away
+      - arm_vacation
+      grid_options:
+        columns: full
+    - type: heading
+      heading: Activity
+      icon: mdi:history
+    - type: markdown
+      content: |-
+        {% set h = state_attr('sensor.kiai_last_event','history') or [] %}{% if h %}| When | What happened |
+        |:--|:--|
+        {% for e in h[:8] %}| {{ (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') }} | {{ e.message }}{{ ' *(test)*' if e.test_mode and e.kind != 'test_mode' }} |
+        {% endfor %}{% else %}Nothing yet.{% endif %}
+      grid_options:
+        columns: full
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: All cameras
+      icon: mdi:view-grid
+    - type: picture-entity
+      entity: camera.front_porch_camera
+      show_state: false
+      name: Front porch
+      camera_view: auto
+      grid_options:
+        columns: 6
+    - type: picture-entity
+      entity: camera.driveway_camera
+      show_state: false
+      name: Driveway
+      camera_view: auto
+      grid_options:
+        columns: 6
+    - type: picture-entity
+      entity: camera.backyard_camera
+      show_state: false
+      name: Backyard
+      camera_view: auto
+      grid_options:
+        columns: 6
+    - type: picture-entity
+      entity: camera.garage_camera
+      show_state: false
+      name: Garage
+      camera_view: auto
+      grid_options:
+        columns: 6
+    - type: picture-entity
+      entity: camera.lab_camera
+      show_state: false
+      name: Lab
+      camera_view: auto
+      grid_options:
+        columns: 6
+    - type: picture-entity
+      entity: camera.grow_room_camera
+      show_state: false
+      name: Grow room
+      camera_view: auto
+      grid_options:
+        columns: 6

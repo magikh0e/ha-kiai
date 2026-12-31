@@ -20,30 +20,105 @@ SENSORS = {
     "entry_sensors": [
         "binary_sensor.front_door",
         "binary_sensor.back_door",
-        "binary_sensor.patio_door",
+        "binary_sensor.lanai_door",
         "binary_sensor.garage_door",
         "binary_sensor.garage_side_door",
         "binary_sensor.driveway_gate",
         "binary_sensor.side_gate",
+        "binary_sensor.back_gate",
     ],
     "perimeter_sensors": [
         "binary_sensor.kitchen_window",
         "binary_sensor.bedroom_window",
-        "binary_sensor.workshop_door",
         "binary_sensor.shed_door",
+        "binary_sensor.lab_door",
+        "binary_sensor.grow_room_door",
     ],
     "interior_sensors": [
         "binary_sensor.bedroom_door",
         "binary_sensor.hallway_motion",
         "binary_sensor.living_room_motion",
+        "binary_sensor.kitchen_motion",
         "binary_sensor.garage_motion",
-        "binary_sensor.workshop_motion",
+        "binary_sensor.lab_motion",
+        "binary_sensor.grow_room_motion",
     ],
     "hazard_sensors": [
         "binary_sensor.water_heater_leak",
+        "binary_sensor.grow_room_leak",
         "binary_sensor.laundry_leak",
         "binary_sensor.kitchen_smoke",
+        "binary_sensor.lab_smoke",
         "binary_sensor.garage_carbon_monoxide",
+    ],
+}
+CAMERAS = {
+    "cameras": [
+        "camera.front_porch_camera",
+        "camera.driveway_camera",
+        "camera.backyard_camera",
+        "camera.garage_camera",
+        "camera.lab_camera",
+        "camera.grow_room_camera",
+    ],
+    "retention_days": 14,
+    "camera_power": False,
+}
+# The live view shows the camera in the same area as the sensor that tripped.
+AREAS = {
+    "Front porch": [
+        "camera.front_porch_camera",
+        "binary_sensor.front_door",
+    ],
+    "Driveway": [
+        "camera.driveway_camera",
+        "binary_sensor.driveway_gate",
+    ],
+    "Backyard": [
+        "camera.backyard_camera",
+        "binary_sensor.back_door",
+        "binary_sensor.lanai_door",
+        "binary_sensor.side_gate",
+        "binary_sensor.back_gate",
+        "binary_sensor.shed_door",
+    ],
+    "Garage": [
+        "camera.garage_camera",
+        "binary_sensor.garage_door",
+        "binary_sensor.garage_side_door",
+        "binary_sensor.garage_motion",
+        "binary_sensor.garage_carbon_monoxide",
+    ],
+    "Lab": [
+        "camera.lab_camera",
+        "binary_sensor.lab_door",
+        "binary_sensor.lab_motion",
+        "binary_sensor.lab_smoke",
+    ],
+    "Grow room": [
+        "camera.grow_room_camera",
+        "binary_sensor.grow_room_door",
+        "binary_sensor.grow_room_motion",
+        "binary_sensor.grow_room_leak",
+    ],
+    "Hallway": [
+        "binary_sensor.hallway_motion",
+    ],
+    "Living room": [
+        "binary_sensor.living_room_motion",
+    ],
+    "Kitchen": [
+        "binary_sensor.kitchen_window",
+        "binary_sensor.kitchen_motion",
+        "binary_sensor.kitchen_smoke",
+    ],
+    "Bedroom": [
+        "binary_sensor.bedroom_door",
+        "binary_sensor.bedroom_window",
+    ],
+    "Laundry": [
+        "binary_sensor.laundry_leak",
+        "binary_sensor.water_heater_leak",
     ],
 }
 RESPONSES = {
@@ -93,10 +168,13 @@ async def main() -> None:
         flow = await post(flows, {"handler": "kiai"}, **auth)
         done = await post(f"{flows}/{flow['flow_id']}", SENSORS, **auth)
         options = "/api/config/config_entries/options/flow"
-        flow = await post(options, {"handler": done["result"]["entry_id"]}, **auth)
-        step = f"{options}/{flow['flow_id']}"
-        await post(step, {"next_step_id": "responses"}, **auth)
-        await post(step, RESPONSES, **auth)
+        for page, values in {"responses": RESPONSES, "cameras": CAMERAS}.items():
+            flow = await post(options, {"handler": done["result"]["entry_id"]}, **auth)
+            step = f"{options}/{flow['flow_id']}"
+            await post(step, {"next_step_id": page}, **auth)
+            result = await post(step, values, **auth)
+            if result["type"] != "create_entry":
+                raise SystemExit(json.dumps(result.get("errors")))
 
         async with http.ws_connect("/api/websocket") as ws:
             await ws.receive_json()
@@ -105,26 +183,40 @@ async def main() -> None:
             board = yaml.safe_load(
                 (HERE.parent / "docs/dashboard.yaml").read_text("utf-8")
             )
-            for number, message in enumerate(
-                (
-                    {
-                        "type": "lovelace/dashboards/create",
-                        "url_path": "kiai-security",
-                        "title": board["title"],
-                        "icon": "mdi:shield-home",
-                    },
-                    {
-                        "type": "lovelace/config/save",
-                        "url_path": "kiai-security",
-                        "config": board,
-                    },
-                ),
-                1,
-            ):
+            number = 0
+
+            async def send(**message):
+                nonlocal number
+                number += 1
                 await ws.send_json({"id": number, **message})
                 result = await ws.receive_json()
                 if not result["success"]:
                     raise SystemExit(json.dumps(result["error"]))
+                return result["result"]
+
+            # Onboarding already made a few areas.
+            areas = {
+                area["name"].lower(): area
+                for area in await send(type="config/area_registry/list")
+            }
+            for name, entities in AREAS.items():
+                area = areas.get(name.lower()) or await send(
+                    type="config/area_registry/create", name=name
+                )
+                for entity_id in entities:
+                    await send(
+                        type="config/entity_registry/update",
+                        entity_id=entity_id,
+                        area_id=area["area_id"],
+                    )
+            path = "kiai-security"
+            await send(
+                type="lovelace/dashboards/create",
+                url_path=path,
+                title=board["title"],
+                icon="mdi:shield-home",
+            )
+            await send(type="lovelace/config/save", url_path=path, config=board)
     print(f"Ready: {URL}/kiai-security (login is in dev/.env)")
 
 

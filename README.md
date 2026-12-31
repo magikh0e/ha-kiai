@@ -17,6 +17,10 @@ camera entities you already have into an alarm, set up entirely in the UI.
 
 ![The Kiaʻi dashboard with the alarm panel, sensors and activity log](docs/images/dashboard.png)
 
+The Monitor screen switches to the camera nearest whatever just tripped:
+
+![The Monitor screen showing the lab camera after the lab door set off the alarm](docs/images/monitor.png)
+
 <details>
 <summary>More screenshots</summary>
 
@@ -47,6 +51,8 @@ camera entities you already have into an alarm, set up entirely in the UI.
 - **Escalating response:** phones at once, then voice and flashing lights, then sirens.
   Lights and speaker volume go back to how they were. One failed device never stops the
   others.
+- **Live view:** one camera entity that switches to the camera in the same area as the
+  sensor that just tripped, armed or not. Put it on a wall tablet.
 - **Camera evidence:** three snapshots per camera, same-area camera first. The alert goes
   out immediately and the picture follows. Pictures of you coming home are deleted when
   you disarm in time.
@@ -84,6 +90,8 @@ sirens or cameras are used.
 - `binary_sensor.kiai_ready_to_arm`, `_problem`, `_hazard`
 - `sensor.kiai_last_event`: the last 20 events in `history`
 - `switch.kiai_test_mode`
+- `camera.kiai_live_view`, if you picked any cameras: attributes `source` (the camera on
+  screen), `sensor` and `since`.
 - `kiai.arm` with `mode`, `code` and `force`; `kiai.test_output`
 - Every event also fires `kiai_event` for your own automations.
 
@@ -99,6 +107,9 @@ sirens or cameras are used.
 - If you unplug a camera on purpose, add it to **Cameras you sometimes unplug** as well.
   It is not reported as offline, and is used again whenever it is plugged in. There are no
   pictures from it while it is unplugged.
+- The live view needs each camera and sensor to have the right **area** in Home Assistant.
+  If a sensor trips where there is no camera, the view stays where it was. It refreshes
+  about once a second, and says "No picture" when a camera is off or not answering.
 - Snapshots are stored in `/config/kiai_evidence`, not in the public `www` folder.
   They are included in backups and expire after 14 days by default. Links sent to phones
   work for 24 hours.

@@ -25,6 +25,18 @@ sensors**. Otherwise they can set off the alarm at night.
 
 <img src="images/timing.png" width="420" alt="Delays and arming rules">
 
+## Cameras and the live view
+
+Pick your cameras under **Cameras and privacy**. Then give each camera the same area as
+the sensors it can see, under **Settings → Areas**. That is how Kiaʻi knows which camera
+to show and which snapshot to send first.
+
+You get one extra camera, **Live view**, that always shows the camera nearest the last
+sensor that tripped. It works while disarmed and in test mode too. If you turn cameras
+off while people are home, it says "No picture" until they are back on.
+
+![The Monitor screen following the driveway gate](images/monitor-driveway.png)
+
 ## Alerts, voice, lights and sirens
 
 Phones are alerted at once. Voice and lights follow after 5 seconds and sirens after 15,
@@ -39,12 +51,12 @@ Choose **Add a PIN** for each person. Once there is a PIN, disarming always need
 
 ## Dashboard
 
-[dashboard.yaml](dashboard.yaml) is the dashboard in the screenshots. It uses only
-built-in cards.
+[dashboard.yaml](dashboard.yaml) is the dashboard in the screenshots, including the
+**Monitor** screen. It uses only built-in cards.
 
 1. Go to **Settings → Dashboards → Add dashboard** and start from scratch.
 2. Open it, choose **Edit**, then **Raw configuration editor** from the menu.
-3. Paste the file and change the door, gate, motion and hazard entities to yours.
+3. Paste the file and change the door, gate, motion, hazard and camera entities to yours.
 
 **Force home** and **Force night** arm even when something is open or offline.
 

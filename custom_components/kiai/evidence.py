@@ -21,7 +21,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_CAMERAS, CONF_RETENTION_DAYS, EVIDENCE_DIR
+from .const import CONF_CAMERAS, CONF_RETENTION_DAYS, DOMAIN, EVIDENCE_DIR
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,16 +54,29 @@ class Evidence:
 
     def cameras_for(self, entity_id: str | None) -> list[str]:
         """Return usable cameras, those in the sensor's area first."""
+        registry = er.async_get(self.hass)
         usable = [
             camera
             for camera in self._cameras
             if (state := self.hass.states.get(camera))
             and state.state != STATE_UNAVAILABLE
+            # Our own live view shows these cameras; it must not show itself.
+            and not (
+                (entity := registry.async_get(camera)) and entity.platform == DOMAIN
+            )
         ]
         area = _area(self.hass, entity_id) if entity_id else None
         return sorted(
             usable, key=lambda cam: area is None or _area(self.hass, cam) != area
         )
+
+    def camera_near(self, entity_id: str) -> str | None:
+        """Return a usable camera in the sensor's own area, if there is one."""
+        area = _area(self.hass, entity_id)
+        cameras = self.cameras_for(entity_id)
+        if area and cameras and _area(self.hass, cameras[0]) == area:
+            return cameras[0]
+        return None
 
     async def async_capture(self, entity_id: str | None) -> list[str]:
         """Take a short burst on every camera. Returns saved file names."""

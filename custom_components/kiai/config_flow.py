@@ -11,7 +11,7 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
-    OptionsFlow,
+    OptionsFlowWithReload,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
@@ -30,7 +30,9 @@ MIN_PIN = 4
 
 def _entities(*domains: str, multiple: bool = True) -> sel.EntitySelector:
     return sel.EntitySelector(
-        sel.EntitySelectorConfig(domain=list(domains), multiple=multiple)
+        sel.EntitySelectorConfig(
+            domain=list(domains), multiple=multiple, exclude_entities=[c.LIVE_VIEW]
+        )
     )
 
 
@@ -143,7 +145,7 @@ class KiaiConfigFlow(ConfigFlow, domain=c.DOMAIN):
         )
 
 
-class KiaiOptionsFlow(OptionsFlow):
+class KiaiOptionsFlow(OptionsFlowWithReload):
     """Options, split into small screens."""
 
     @property

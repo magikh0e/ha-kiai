@@ -10,6 +10,8 @@ from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
@@ -21,6 +23,7 @@ from pytest_homeassistant_custom_component.common import (
 from custom_components.kiai import const as c
 from custom_components.kiai.codes import make_code
 from custom_components.kiai.diagnostics import async_get_config_entry_diagnostics
+from custom_components.kiai.hub import Hub
 
 PANEL = "alarm_control_panel.kiai"
 FRONT = "binary_sensor.front"
@@ -438,6 +441,7 @@ async def test_privacy_follows_the_alarm(hass: HomeAssistant, calls, freezer) ->
 
 class Image:
     content = b"jpeg"
+    content_type = "image/jpeg"
 
 
 async def wait_captures(hass):
@@ -536,3 +540,117 @@ async def test_output_test_and_removal(
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert f"{c.DOMAIN}.{entry.entry_id}" not in hass_storage
+
+
+LIVE = "camera.kiai_live_view"
+
+
+def place(hass, entity_id, area):
+    """Register an entity in an area, keeping the entity id the tests use."""
+    area_id = ar.async_get(hass).async_get_or_create(area).id
+    domain, name = entity_id.split(".")
+    registry = er.async_get(hass)
+    entity = registry.async_get_or_create(
+        domain, "test", name, suggested_object_id=name
+    )
+    assert entity.entity_id == entity_id
+    registry.async_update_entity(entity_id, area_id=area_id)
+
+
+async def test_live_view_follows_sensors(hass: HomeAssistant, calls) -> None:
+    for entity_id, area in {
+        FRONT: "Porch",
+        "camera.porch": "Porch",
+        KITCHEN: "Kitchen",
+        "camera.kitchen": "Kitchen",
+        WINDOW: "Attic",
+    }.items():
+        place(hass, entity_id, area)
+    hass.states.async_set("camera.porch", "idle")
+    hass.states.async_set("camera.kitchen", "idle")
+    # Picking the live view itself must not make it show itself.
+    cameras = [LIVE, "camera.porch", "camera.kitchen"]
+    await setup(hass, live=False, cameras=cameras)
+
+    def showing():
+        attributes = hass.states.get(LIVE).attributes
+        return attributes["source"], attributes["sensor"]
+
+    assert showing() == ("camera.porch", None)
+    # It follows movement while disarmed and in test mode too.
+    await change(hass, KITCHEN, "on")
+    assert showing() == ("camera.kitchen", KITCHEN)
+    assert hass.states.get(LIVE).attributes["since"]
+    # Clearing, or tripping where no camera can see, does not move it.
+    await change(hass, KITCHEN, "off")
+    await change(hass, WINDOW, "on")
+    await change(hass, LIVING, "on")
+    assert showing() == ("camera.kitchen", KITCHEN)
+    # Neither does a sensor that comes back online already open.
+    await change(hass, FRONT, "unavailable")
+    await change(hass, FRONT, "on")
+    assert showing() == ("camera.kitchen", KITCHEN)
+    await change(hass, FRONT, "off")
+    await change(hass, FRONT, "on")
+    assert showing() == ("camera.porch", FRONT)
+    # An offline camera is not switched to.
+    await change(hass, "camera.kitchen", "unavailable")
+    await change(hass, KITCHEN, "on")
+    assert showing() == ("camera.porch", FRONT)
+
+
+async def test_live_view_picture(hass: HomeAssistant, calls, hass_client) -> None:
+    hass.states.async_set("camera.kitchen", "idle")
+    await setup(hass, cameras=["camera.kitchen"])
+    client = await hass_client()
+    target = "custom_components.kiai.camera.async_get_image"
+    with patch(target, return_value=Image()) as get_image:
+        response = await client.get(f"/api/camera_proxy/{LIVE}")
+        assert await response.read() == b"jpeg"
+        assert get_image.call_args.args[1] == "camera.kitchen"
+    # A camera that fails shows a placeholder, never an old or missing picture,
+    # and consecutive ones differ so browsers draw them.
+    with patch(target, side_effect=HomeAssistantError):
+        frames = []
+        for _ in range(2):
+            response = await client.get(f"/api/camera_proxy/{LIVE}")
+            assert response.status == HTTPStatus.OK
+            frames.append(await response.read())
+    assert all(frame.startswith(b"\xff\xd8") for frame in frames)
+    assert frames[0] != frames[1]
+
+
+async def test_no_live_view_without_cameras(hass: HomeAssistant, calls) -> None:
+    await setup(hass)
+    assert hass.states.get(LIVE) is None
+
+
+async def test_settings_saved_during_a_reload_apply(hass: HomeAssistant, calls) -> None:
+    hass.states.async_set("camera.kitchen", "idle")
+    entry = await setup(hass)
+    flows = hass.config_entries.options
+    gate = asyncio.Event()
+    start = Hub.async_start
+
+    async def slow_start(hub):
+        await gate.wait()
+        await start(hub)
+
+    async def save(page, values):
+        flow = await flows.async_init(entry.entry_id)
+        await flows.async_configure(flow["flow_id"], {"next_step_id": page})
+        result = await flows.async_configure(flow["flow_id"], values)
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+
+    health = {"offline_minutes": 99, "low_battery": 15}
+    cameras = {"cameras": ["camera.kitchen"], "retention_days": 7}
+    with patch.object(Hub, "async_start", slow_start):
+        await save("health", health)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await save("cameras", {**cameras, "camera_power": False})
+        gate.set()
+        await hass.async_block_till_done()
+    assert entry.runtime_data.options["offline_minutes"] == 99
+    assert entry.runtime_data.options["cameras"] == ["camera.kitchen"]
+    assert hass.states.get(LIVE)
