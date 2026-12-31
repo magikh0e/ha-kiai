@@ -60,7 +60,7 @@ LOG_SIZE = 50
 CAPTURE_ON = frozenset({Kind.PENDING, Kind.TRIGGERED, Kind.UNCONFIRMED, Kind.ACTIVITY})
 CAPTURE_GAP = 20  # seconds between capture bursts while an alarm is sounding
 
-type PerimeterConfigEntry = ConfigEntry[Hub]
+type KiaiConfigEntry = ConfigEntry[Hub]
 
 
 def _now() -> float:
@@ -78,7 +78,7 @@ def _status(value: str | None) -> Status:
 class Hub:
     """Owns the engine, its timers, and everything that reacts to it."""
 
-    def __init__(self, hass: HomeAssistant, entry: PerimeterConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: KiaiConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
         self.options: dict[str, Any] = {**c.DEFAULTS, **entry.options}
@@ -416,7 +416,7 @@ class Hub:
                 # Someone came home and disarmed while the camera was busy.
                 await self.evidence.async_delete(files)
 
-        self.entry.async_create_background_task(self.hass, run(), "perimeter_capture")
+        self.entry.async_create_background_task(self.hass, run(), "kiai_capture")
 
     @callback
     def _end_session(self) -> None:

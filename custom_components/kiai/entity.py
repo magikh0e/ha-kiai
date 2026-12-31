@@ -9,14 +9,16 @@ from .const import DOMAIN, NAME
 from .hub import Hub
 
 
-class PerimeterEntity(Entity):
+class KiaiEntity(Entity):
     """An entity that redraws whenever the hub reports a change."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
 
-    def __init__(self, hub: Hub, key: str) -> None:
+    def __init__(self, hub: Hub, key: str, entity_id: str) -> None:
         self.hub = hub
+        # Built from the name, the ʻokina would turn this into "kia_i".
+        self.entity_id = entity_id
         self._attr_unique_id = f"{hub.entry.entry_id}_{key}"
         self._attr_translation_key = key
         self._attr_device_info = DeviceInfo(

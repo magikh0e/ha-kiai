@@ -1,9 +1,11 @@
-# Perimeter
+# Kiaʻi
+
+*Hawaiian: guard, watchman.*
 
 A self-hosted security system for Home Assistant. It turns the door, motion, leak and
 camera entities you already have into an alarm, set up entirely in the UI.
 
-> **Perimeter alerts you, not a monitoring center.** It stops working if Home Assistant
+> **Kiaʻi alerts you, not a monitoring center.** It stops working if Home Assistant
 > loses power, and phone alerts need internet. It does not replace smoke or CO alarms.
 
 ## What it does
@@ -33,31 +35,31 @@ camera entities you already have into an alarm, set up entirely in the UI.
 
 ## Install
 
-1. Copy `custom_components/perimeter` into `/config/custom_components/`, or add this
+1. Copy `custom_components/kiai` into `/config/custom_components/`, or add this
    repository to HACS as a custom integration repository.
 2. Restart Home Assistant.
-3. **Settings → Devices & services → Add integration → Perimeter**, and check the
+3. **Settings → Devices & services → Add integration → Kiaʻi**, and check the
    suggested sensor roles. Inside doors belong under interior sensors.
 4. Open the integration's options to add phones, speakers, lights, sirens, cameras and
    PINs.
 
 ## Going live
 
-Perimeter starts in **test mode**: it posts what it would have done as a Home Assistant
+Kiaʻi starts in **test mode**: it posts what it would have done as a Home Assistant
 notification, and calls no phones, speakers, lights, sirens or cameras.
 
-1. Run each output once with the `perimeter.test_output` action. It works in test mode.
+1. Run each output once with the `kiai.test_output` action. It works in test mode.
 2. Arm, open doors, and walk around for a few days. Watch **Last event**.
 3. Turn off **Test mode**. It can only be changed while disarmed.
 
 ## Entities and actions
 
-- `alarm_control_panel.perimeter`: attributes `mode`, `triggered_by`, `not_protected`.
-- `binary_sensor.perimeter_ready_to_arm`, `_problem`, `_hazard`
-- `sensor.perimeter_last_event`: the last 20 events in `history`
-- `switch.perimeter_test_mode`
-- `perimeter.arm` with `mode`, `code` and `force`; `perimeter.test_output`
-- Every event also fires `perimeter_event` for your own automations.
+- `alarm_control_panel.kiai`: attributes `mode`, `triggered_by`, `not_protected`.
+- `binary_sensor.kiai_ready_to_arm`, `_problem`, `_hazard`
+- `sensor.kiai_last_event`: the last 20 events in `history`
+- `switch.kiai_test_mode`
+- `kiai.arm` with `mode`, `code` and `force`; `kiai.test_output`
+- Every event also fires `kiai_event` for your own automations.
 
 `alarm_control_panel.alarm_trigger` is a panic button and never asks for a PIN.
 
@@ -68,7 +70,7 @@ notification, and calls no phones, speakers, lights, sirens or cameras.
   only ever alert you.
 - PINs are salted and hashed, but a short PIN can be guessed by anyone holding your
   backup. PINs do not stop a Home Assistant administrator.
-- Snapshots are stored in `/config/perimeter_evidence`, not in the public `www` folder.
+- Snapshots are stored in `/config/kiai_evidence`, not in the public `www` folder.
   They are included in backups and expire after 14 days by default. Links sent to phones
   work for 24 hours.
 

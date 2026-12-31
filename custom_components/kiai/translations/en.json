@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Choose your sensors",
-        "description": "Sensors are pre-filled from what Home Assistant knows about them. Check each list: an inside door, for example, belongs under interior sensors.\n\nPerimeter starts in test mode and will not sound anything until you turn that off.",
+        "description": "Sensors are pre-filled from what Home Assistant knows about them. Check each list: an inside door, for example, belongs under interior sensors.\n\nKiai starts in test mode and will not sound anything until you turn that off.",
         "data": {
           "entry_sensors": "Entry doors",
           "perimeter_sensors": "Windows and other openings",
@@ -25,13 +25,13 @@
       "duplicate_sensor": "Each sensor can only have one role."
     },
     "abort": {
-      "single_instance_allowed": "Perimeter is already set up."
+      "single_instance_allowed": "Kiaʻi is already set up."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Perimeter",
+        "title": "Kiaʻi",
         "menu_options": {
           "sensors": "Sensors",
           "timing": "Delays and arming",
@@ -254,7 +254,7 @@
       "message": "Test mode can only be changed while disarmed."
     },
     "not_loaded": {
-      "message": "Perimeter is not running."
+      "message": "Kiaʻi is not running."
     }
   }
 }

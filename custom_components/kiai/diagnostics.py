@@ -8,13 +8,13 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_CODES, CONF_NOTIFY, CONF_PERSONS
-from .hub import PerimeterConfigEntry
+from .hub import KiaiConfigEntry
 
 REDACT = {CONF_CODES, CONF_NOTIFY, CONF_PERSONS, "changed_by"}
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: PerimeterConfigEntry
+    hass: HomeAssistant, entry: KiaiConfigEntry
 ) -> dict[str, Any]:
     """Return settings and state without codes or people."""
     hub = entry.runtime_data

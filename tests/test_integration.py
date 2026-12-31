@@ -18,11 +18,11 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 
-from custom_components.perimeter import const as c
-from custom_components.perimeter.codes import make_code
-from custom_components.perimeter.diagnostics import async_get_config_entry_diagnostics
+from custom_components.kiai import const as c
+from custom_components.kiai.codes import make_code
+from custom_components.kiai.diagnostics import async_get_config_entry_diagnostics
 
-PANEL = "alarm_control_panel.perimeter"
+PANEL = "alarm_control_panel.kiai"
 FRONT = "binary_sensor.front"
 WINDOW = "binary_sensor.window"
 KITCHEN = "binary_sensor.kitchen"
@@ -133,7 +133,21 @@ async def test_setup_flow(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert state(hass) == "disarmed"
-    assert state(hass, "switch.perimeter_test_mode") == "on"
+    assert state(hass, "switch.kiai_test_mode") == "on"
+
+
+async def test_name_and_entity_ids(hass: HomeAssistant, calls) -> None:
+    await setup(hass, live=False)
+    assert hass.states.get(PANEL).name == "Kiaʻi"
+    ours = {e for e in hass.states.async_entity_ids() if "kia" in e}
+    assert ours == {
+        "alarm_control_panel.kiai",
+        "binary_sensor.kiai_hazard",
+        "binary_sensor.kiai_problem",
+        "binary_sensor.kiai_ready_to_arm",
+        "sensor.kiai_last_event",
+        "switch.kiai_test_mode",
+    }
 
 
 async def test_every_options_screen_saves(hass: HomeAssistant, calls) -> None:
@@ -270,7 +284,7 @@ async def test_one_broken_output_does_not_stop_the_rest(
 async def test_refuses_then_forces(hass: HomeAssistant, calls) -> None:
     await setup(hass, **OUTPUTS)
     await change(hass, WINDOW, "on")
-    assert state(hass, "binary_sensor.perimeter_ready_to_arm") == "off"
+    assert state(hass, "binary_sensor.kiai_ready_to_arm") == "off"
     with pytest.raises(ServiceValidationError) as err:
         await do(hass, "alarm_arm_home")
     assert "window" in err.value.translation_placeholders["details"]
@@ -285,7 +299,7 @@ async def test_hazard_while_disarmed(hass: HomeAssistant, calls) -> None:
     await setup(hass, **OUTPUTS)
     await change(hass, LEAK, "on")
     assert state(hass) == "disarmed"
-    assert state(hass, "binary_sensor.perimeter_hazard") == "on"
+    assert state(hass, "binary_sensor.kiai_hazard") == "on"
     assert calls["notify.mobile_app_phone"][0].data["title"] == "Hazard detected"
     assert not calls["siren.turn_on"]
 
@@ -352,7 +366,7 @@ async def test_offline_sensor_warns_once(hass: HomeAssistant, calls, freezer) ->
         await forward(hass, freezer, 60)
     sent = [x.data["title"] for x in calls["notify.mobile_app_phone"]]
     assert sent == ["Security sensor problem"]
-    assert state(hass, "binary_sensor.perimeter_problem") == "on"
+    assert state(hass, "binary_sensor.kiai_problem") == "on"
 
 
 async def test_privacy_follows_the_alarm(hass: HomeAssistant, calls, freezer) -> None:
@@ -393,10 +407,10 @@ async def test_evidence(
     folder = tmp_path / c.EVIDENCE_DIR
     with (
         patch(
-            "custom_components.perimeter.evidence.async_get_image",
+            "custom_components.kiai.evidence.async_get_image",
             return_value=Image(),
         ),
-        patch("custom_components.perimeter.evidence.SHOT_GAP", 0),
+        patch("custom_components.kiai.evidence.SHOT_GAP", 0),
     ):
         await setup(hass, **OUTPUTS, cameras=["camera.kitchen"], entry_delay_home=20)
         # Coming home and disarming leaves no pictures behind.
@@ -431,10 +445,10 @@ async def test_evidence(
     member = await hass_client()
     assert (await member.get(bare)).status == HTTPStatus.OK
     for bad in ("secrets.yaml", "x.jpg", "..%5Csecrets.yaml"):
-        response = await member.get(f"/api/perimeter/evidence/{bad}")
+        response = await member.get(f"/api/kiai/evidence/{bad}")
         assert response.status == HTTPStatus.NOT_FOUND
     # Home Assistant itself refuses this one before we see it.
-    response = await member.get("/api/perimeter/evidence/..%2Fsecrets.yaml")
+    response = await member.get("/api/kiai/evidence/..%2Fsecrets.yaml")
     assert response.status == HTTPStatus.BAD_REQUEST
 
 

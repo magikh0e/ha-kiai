@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-SCENE = "perimeter_before_alarm"
+SCENE = "kiai_before_alarm"
 FLASH_GAP = 1.0
 SPEAK_EVERY = 20
 CALL_TIMEOUT = 15
@@ -59,7 +59,7 @@ class Responder:
 
     @callback
     def _spawn(self, coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
-        return self.hass.async_create_background_task(coro, "perimeter_response")
+        return self.hass.async_create_background_task(coro, "kiai_response")
 
     def _usable(self, key: str) -> list[str]:
         return [
@@ -74,8 +74,8 @@ class Responder:
         persistent_notification.async_create(
             self.hass,
             f"{message}\n\nTest mode is on, so nothing was sent or sounded.",
-            title=f"Perimeter test: {title}",
-            notification_id=f"perimeter_test_{title}",
+            title=f"Kiaʻi test: {title}",
+            notification_id=f"kiai_test_{title}",
         )
 
     # ---- phones ----------------------------------------------------------
@@ -91,7 +91,7 @@ class Responder:
         quiet: bool = False,
     ) -> None:
         """Send to every phone. `level` is normal, high or critical."""
-        data: dict[str, Any] = {"tag": f"perimeter_{tag}"}
+        data: dict[str, Any] = {"tag": f"kiai_{tag}"}
         if level != "normal":
             data |= {"ttl": 0, "priority": "high"}
         if quiet:
@@ -399,7 +399,7 @@ class Responder:
     async def async_test(self, output: str) -> None:
         """Briefly run one output for real, even in test mode."""
         if output == "phones":
-            await self._push("Perimeter", "This is a test alert.", tag="test")
+            await self._push("Kiaʻi", "This is a test alert.", tag="test")
         elif output == "voice":
             await self._speak("This is a test of the alarm system.")
         elif output == "siren":

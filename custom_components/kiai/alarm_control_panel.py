@@ -19,8 +19,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import CONF_CODE_TO_ARM, CONF_CODES
 from .engine import Mode, State
-from .entity import PerimeterEntity
-from .hub import Hub, PerimeterConfigEntry
+from .entity import KiaiEntity
+from .hub import Hub, KiaiConfigEntry
 
 ARMED = {
     Mode.HOME: PanelState.ARMED_HOME,
@@ -32,14 +32,14 @@ ARMED = {
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: PerimeterConfigEntry,
+    entry: KiaiConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the panel."""
     async_add_entities([Panel(entry.runtime_data)])
 
 
-class Panel(PerimeterEntity, AlarmControlPanelEntity):
+class Panel(KiaiEntity, AlarmControlPanelEntity):
     """The arm and disarm control."""
 
     _attr_name = None
@@ -52,7 +52,7 @@ class Panel(PerimeterEntity, AlarmControlPanelEntity):
     )
 
     def __init__(self, hub: Hub) -> None:
-        super().__init__(hub, "panel")
+        super().__init__(hub, "panel", "alarm_control_panel.kiai")
         has_codes = bool(hub.options[CONF_CODES])
         self._attr_code_format = CodeFormat.NUMBER if has_codes else None
         self._attr_code_arm_required = has_codes and hub.options[CONF_CODE_TO_ARM]

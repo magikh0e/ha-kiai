@@ -1,4 +1,4 @@
-"""Perimeter: a self-hosted security system for Home Assistant."""
+"""Kiaʻi: a self-hosted security system for Home Assistant."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN
 from .engine import Mode
 from .evidence import EvidenceView
-from .hub import Hub, PerimeterConfigEntry
+from .hub import Hub, KiaiConfigEntry
 
 PLATFORMS = [
     Platform.ALARM_CONTROL_PANEL,
@@ -68,7 +68,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: PerimeterConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: KiaiConfigEntry) -> bool:
     """Start the alarm."""
     hub = Hub(hass, entry)
     await hub.async_start()
@@ -78,11 +78,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: PerimeterConfigEntry) ->
     return True
 
 
-async def _reload(hass: HomeAssistant, entry: PerimeterConfigEntry) -> None:
+async def _reload(hass: HomeAssistant, entry: KiaiConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: PerimeterConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: KiaiConfigEntry) -> bool:
     """Stop the alarm. Its state is saved and picked up on the next start."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
@@ -90,6 +90,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: PerimeterConfigEntry) -
     return True
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: PerimeterConfigEntry) -> None:
+async def async_remove_entry(hass: HomeAssistant, entry: KiaiConfigEntry) -> None:
     """Delete the saved state. Snapshots are left for the owner to remove."""
     await Hub(hass, entry).async_forget()

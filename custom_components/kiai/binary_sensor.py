@@ -13,13 +13,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .engine import Mode
-from .entity import PerimeterEntity
-from .hub import Hub, PerimeterConfigEntry
+from .entity import KiaiEntity
+from .hub import Hub, KiaiConfigEntry
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: PerimeterConfigEntry,
+    entry: KiaiConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the sensors."""
@@ -27,11 +27,11 @@ async def async_setup_entry(
     async_add_entities([Ready(hub), Problem(hub), Hazard(hub)])
 
 
-class Ready(PerimeterEntity, BinarySensorEntity):
+class Ready(KiaiEntity, BinarySensorEntity):
     """On when every mode can be armed without skipping a sensor."""
 
     def __init__(self, hub: Hub) -> None:
-        super().__init__(hub, "ready")
+        super().__init__(hub, "ready", "binary_sensor.kiai_ready_to_arm")
 
     @property
     def is_on(self) -> bool:
@@ -47,14 +47,14 @@ class Ready(PerimeterEntity, BinarySensorEntity):
         return {"open": list(open_), "offline": list(offline)}
 
 
-class Problem(PerimeterEntity, BinarySensorEntity):
+class Problem(KiaiEntity, BinarySensorEntity):
     """On when a security device is offline or low on battery."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, hub: Hub) -> None:
-        super().__init__(hub, "problem")
+        super().__init__(hub, "problem", "binary_sensor.kiai_problem")
 
     @property
     def is_on(self) -> bool:
@@ -70,13 +70,13 @@ class Problem(PerimeterEntity, BinarySensorEntity):
         }
 
 
-class Hazard(PerimeterEntity, BinarySensorEntity):
+class Hazard(KiaiEntity, BinarySensorEntity):
     """On while any leak, smoke or gas sensor is active."""
 
     _attr_device_class = BinarySensorDeviceClass.SAFETY
 
     def __init__(self, hub: Hub) -> None:
-        super().__init__(hub, "hazard")
+        super().__init__(hub, "hazard", "binary_sensor.kiai_hazard")
 
     @property
     def is_on(self) -> bool:

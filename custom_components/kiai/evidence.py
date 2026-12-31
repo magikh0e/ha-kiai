@@ -97,7 +97,7 @@ class Evidence:
         """Return a temporary link a phone can open without logging in."""
         return async_sign_path(
             self.hass,
-            f"/api/perimeter/evidence/{name}",
+            f"/api/kiai/evidence/{name}",
             LINK_LIFE,
             use_content_user=True,
         )
@@ -135,8 +135,8 @@ class Evidence:
 class EvidenceView(HomeAssistantView):
     """Serves snapshots to logged-in users and signed links only."""
 
-    url = "/api/perimeter/evidence/{name}"
-    name = "api:perimeter:evidence"
+    url = "/api/kiai/evidence/{name}"
+    name = "api:kiai:evidence"
     requires_auth = True
 
     async def get(self, request: web.Request, name: str) -> web.StreamResponse:

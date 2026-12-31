@@ -2,7 +2,7 @@
 
 import pytest
 
-from custom_components.perimeter.engine import (
+from custom_components.kiai.engine import (
     Engine,
     Kind,
     Mode,

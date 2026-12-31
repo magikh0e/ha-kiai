@@ -9,27 +9,27 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .entity import PerimeterEntity
-from .hub import Hub, PerimeterConfigEntry
+from .entity import KiaiEntity
+from .hub import Hub, KiaiConfigEntry
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: PerimeterConfigEntry,
+    entry: KiaiConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the switch."""
     async_add_entities([TestMode(entry.runtime_data)])
 
 
-class TestMode(PerimeterEntity, SwitchEntity):
+class TestMode(KiaiEntity, SwitchEntity):
     """While on, the alarm only reports what it would have done."""
 
     __test__ = False
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, hub: Hub) -> None:
-        super().__init__(hub, "test_mode")
+        super().__init__(hub, "test_mode", "switch.kiai_test_mode")
 
     @property
     def is_on(self) -> bool:

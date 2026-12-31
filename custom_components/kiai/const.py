@@ -1,4 +1,4 @@
-"""Constants for Perimeter."""
+"""Constants for Kiaʻi."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ from typing import Any, Final
 
 from .engine import Mode, Role
 
-DOMAIN: Final = "perimeter"
-NAME: Final = "Perimeter"
-EVENT: Final = "perimeter_event"
+DOMAIN: Final = "kiai"
+NAME: Final = "Kiaʻi"
+EVENT: Final = "kiai_event"
 STORAGE_VERSION: Final = 1
-EVIDENCE_DIR: Final = "perimeter_evidence"
+EVIDENCE_DIR: Final = "kiai_evidence"
 
 # Sensors: one option per role, holding a list of entity ids.
 CONF_ROLES: Final = {

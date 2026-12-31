@@ -8,26 +8,26 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .entity import PerimeterEntity
-from .hub import Hub, PerimeterConfigEntry
+from .entity import KiaiEntity
+from .hub import Hub, KiaiConfigEntry
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: PerimeterConfigEntry,
+    entry: KiaiConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the sensor."""
     async_add_entities([LastEvent(entry.runtime_data)])
 
 
-class LastEvent(PerimeterEntity, SensorEntity):
+class LastEvent(KiaiEntity, SensorEntity):
     """The latest thing the alarm noticed, with recent history."""
 
     _unrecorded_attributes = frozenset({"history"})
 
     def __init__(self, hub: Hub) -> None:
-        super().__init__(hub, "last_event")
+        super().__init__(hub, "last_event", "sensor.kiai_last_event")
 
     @property
     def native_value(self) -> str | None:

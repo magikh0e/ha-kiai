@@ -1,14 +1,14 @@
 {
-  "domain": "perimeter",
-  "name": "Perimeter",
+  "domain": "kiai",
+  "name": "Kiaʻi",
   "after_dependencies": ["assist_satellite", "light", "media_player", "notify", "scene", "siren", "tts"],
   "codeowners": ["@magikh0e"],
   "config_flow": true,
   "dependencies": ["camera", "http", "persistent_notification"],
-  "documentation": "https://github.com/magikh0e/ha-perimeter",
+  "documentation": "https://github.com/magikh0e/ha-kiai",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/magikh0e/ha-perimeter/issues",
+  "issue_tracker": "https://github.com/magikh0e/ha-kiai/issues",
   "single_config_entry": true,
   "version": "0.1.0"
 }

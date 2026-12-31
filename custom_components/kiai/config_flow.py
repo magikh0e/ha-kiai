@@ -111,16 +111,16 @@ def _sensor_errors(data: Mapping[str, Any]) -> dict[str, str]:
     return {}
 
 
-class PerimeterConfigFlow(ConfigFlow, domain=c.DOMAIN):
+class KiaiConfigFlow(ConfigFlow, domain=c.DOMAIN):
     """First-time setup: pick sensors. Everything else has a safe default."""
 
     VERSION = 1
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> PerimeterOptionsFlow:
+    def async_get_options_flow(config_entry: ConfigEntry) -> KiaiOptionsFlow:
         """Return the options screens."""
-        return PerimeterOptionsFlow()
+        return KiaiOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -143,7 +143,7 @@ class PerimeterConfigFlow(ConfigFlow, domain=c.DOMAIN):
         )
 
 
-class PerimeterOptionsFlow(OptionsFlow):
+class KiaiOptionsFlow(OptionsFlow):
     """Options, split into small screens."""
 
     @property
