@@ -69,13 +69,22 @@ The Monitor screen switches to the camera nearest whatever just tripped:
 
 ## Install
 
-1. Copy `custom_components/kiai` into `/config/custom_components/`, or add this
-   repository to HACS as a custom integration repository.
-2. Restart Home Assistant.
-3. **Settings → Devices & services → Add integration → Kiaʻi**, and check the
-   suggested sensor roles. Inside doors belong under interior sensors.
-4. Open the integration's options to add phones, speakers, lights, sirens, cameras and
+[![Open Kiaʻi in the Marketplace on your Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=magikh0e&repository=ha-kiai&category=integration)
+
+1. Select the button above, then **Add** and **Install**. Adding a repository by link needs a
+   free GitHub account, and the Marketplace shows you how to connect it.
+2. Kiaʻi's setup opens by itself. Check the suggested sensor roles: inside
+   doors belong under interior sensors.
+3. Open the integration's options to add phones, speakers, lights, sirens, cameras and
    PINs.
+
+The Marketplace is built into Home Assistant 2026.11 and later. To find Kiaʻi without the
+button, go to **Settings → Marketplace → Add from link** and enter `magikh0e/ha-kiai`.
+Updates show up in Home Assistant too, and need a restart.
+
+**On 2026.10, or by hand:** add this repository to HACS as a custom integration repository, or
+copy `custom_components/kiai` into `/config/custom_components/`. Restart Home Assistant, then go
+to **Settings → Devices & services → Add integration → Kiaʻi**.
 
 The [setup guide](docs/setup.md) walks through each screen and has the
 [dashboard](docs/dashboard.yaml) shown above.
