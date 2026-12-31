@@ -20,6 +20,8 @@ jobs:
 
   hacs:
     name: HACS
+    # HACS only accepts public repositories; this starts running once we are.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
