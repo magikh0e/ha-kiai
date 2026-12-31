@@ -83,12 +83,14 @@
         "title": "Cameras and privacy",
         "data": {
           "cameras": "Cameras",
+          "optional_cameras": "Cameras you sometimes unplug",
           "retention_days": "Keep snapshots for",
           "privacy_switches": "Privacy switches",
           "camera_power": "Turn cameras off when people are home"
         },
         "data_description": {
           "cameras": "Snapshots from the same area as the tripped sensor come first.",
+          "optional_cameras": "Being offline is not reported as a problem. They are used whenever they are plugged in. Pick them under Cameras as well.",
           "privacy_switches": "Turned on while the alarm is disarmed or armed with people home, and off when away.",
           "camera_power": "Only affects cameras that support being turned off."
         }

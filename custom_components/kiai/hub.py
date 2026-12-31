@@ -529,6 +529,8 @@ class Hub:
         limit = self.options[c.CONF_OFFLINE_MINUTES] * 60
         offline: dict[str, float] = {}
         for entity_id in watched:
+            if entity_id in self.options[c.CONF_OPTIONAL_CAMERAS]:
+                continue  # unplugged on purpose some of the time
             state = self.hass.states.get(entity_id)
             if state is None or state.state == STATE_UNAVAILABLE:
                 offline[entity_id] = self.offline.get(entity_id, now)

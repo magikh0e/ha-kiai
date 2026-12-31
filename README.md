@@ -70,6 +70,9 @@ notification, and calls no phones, speakers, lights, sirens or cameras.
   only ever alert you.
 - PINs are salted and hashed, but a short PIN can be guessed by anyone holding your
   backup. PINs do not stop a Home Assistant administrator.
+- If you unplug a camera on purpose, add it to **Cameras you sometimes unplug** as well.
+  It is not reported as offline, and is used again whenever it is plugged in. There are no
+  pictures from it while it is unplugged.
 - Snapshots are stored in `/config/kiai_evidence`, not in the public `www` folder.
   They are included in backups and expire after 14 days by default. Links sent to phones
   work for 24 hours.

@@ -369,6 +369,38 @@ async def test_offline_sensor_warns_once(hass: HomeAssistant, calls, freezer) ->
     assert state(hass, "binary_sensor.kiai_problem") == "on"
 
 
+async def test_unplugged_camera_is_not_a_problem(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    hass.states.async_set("camera.unplugged", "unavailable")
+    hass.states.async_set("camera.fixed", "idle")
+    entry = await setup(
+        hass,
+        **OUTPUTS,
+        cameras=["camera.unplugged", "camera.fixed"],
+        optional_cameras=["camera.unplugged"],
+    )
+    evidence = entry.runtime_data.evidence
+    for _ in range(12):
+        await forward(hass, freezer, 60)
+    assert state(hass, "binary_sensor.kiai_problem") == "off"
+    assert not calls["notify.mobile_app_phone"]
+    await do(hass, "alarm_arm_home")
+    assert state(hass) == "armed_home"
+    assert evidence.cameras_for(None) == ["camera.fixed"]
+
+    # Plugged in: used again without touching the settings.
+    await change(hass, "camera.unplugged", "idle")
+    assert evidence.cameras_for(None) == ["camera.unplugged", "camera.fixed"]
+
+    # A camera that should always be on is still reported.
+    await change(hass, "camera.fixed", "unavailable")
+    for _ in range(12):
+        await forward(hass, freezer, 60)
+    assert state(hass, "binary_sensor.kiai_problem") == "on"
+    assert len(calls["notify.mobile_app_phone"]) == 1
+
+
 async def test_privacy_follows_the_alarm(hass: HomeAssistant, calls, freezer) -> None:
     hass.states.async_set("switch.privacy", "off")
     entry = await setup(

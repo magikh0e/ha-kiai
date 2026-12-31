@@ -231,6 +231,7 @@ class KiaiOptionsFlow(OptionsFlow):
             "cameras",
             {
                 c.CONF_CAMERAS: _entities("camera"),
+                c.CONF_OPTIONAL_CAMERAS: _entities("camera"),
                 c.CONF_RETENTION_DAYS: _number(1, 365, "d"),
                 c.CONF_PRIVACY_SWITCHES: _entities("switch"),
                 c.CONF_CAMERA_POWER: sel.BooleanSelector(),

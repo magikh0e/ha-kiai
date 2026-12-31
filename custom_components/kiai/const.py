@@ -39,6 +39,7 @@ POLICY_BYPASS: Final = "bypass"
 
 # Cameras
 CONF_CAMERAS: Final = "cameras"
+CONF_OPTIONAL_CAMERAS: Final = "optional_cameras"
 CONF_RETENTION_DAYS: Final = "retention_days"
 CONF_PRIVACY_SWITCHES: Final = "privacy_switches"
 CONF_CAMERA_POWER: Final = "camera_power"
@@ -81,6 +82,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     CONF_OPEN_POLICY: POLICY_REFUSE,
     CONF_CODE_TO_ARM: False,
     CONF_CAMERAS: [],
+    CONF_OPTIONAL_CAMERAS: [],
     CONF_RETENTION_DAYS: 14,
     CONF_PRIVACY_SWITCHES: [],
     CONF_CAMERA_POWER: False,
