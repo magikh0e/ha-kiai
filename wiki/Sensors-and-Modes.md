@@ -42,7 +42,7 @@ sound the alarm. Each [zone](Zones.md) has its own setting for this, off by defa
 By default Kiaʻi refuses to arm and tells you what is open or offline. When you're leaving
 in away or vacation mode, an open entry door is fine, since you're about to walk out of it.
 
-To arm anyway, use the **anyway** buttons on the example dashboard, or
+To arm anyway, tap **Arm anyway**, which appears on the example dashboard, or use
 `kiai.arm` with `force: true`. Skipped sensors are listed as not protected, and an open
 one is protected again as soon as it closes once.
 

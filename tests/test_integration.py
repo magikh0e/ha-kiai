@@ -129,6 +129,7 @@ async def test_name_and_entity_ids(hass: HomeAssistant, calls) -> None:
         "binary_sensor.kiai_hazard",
         "binary_sensor.kiai_problem",
         "binary_sensor.kiai_ready_to_arm",
+        "button.kiai_arm_anyway",
         "sensor.kiai_countdown",
         "sensor.kiai_last_event",
         "switch.kiai_test_mode",
@@ -201,7 +202,7 @@ async def test_lockout(hass: HomeAssistant, calls, freezer) -> None:
     with pytest.raises(ServiceValidationError) as err:
         await do(hass, "alarm_disarm", code="1234")
     assert err.value.translation_key == "locked_out"
-    assert calls["notify.mobile_app_phone"][-1].data["title"] == "Wrong alarm codes"
+    assert calls["notify.mobile_app_phone"][-1].data["title"] == "Wrong PINs"
     await forward(hass, freezer, 61)
     await do(hass, "alarm_disarm", code="1234")
     assert state(hass) == "disarmed"
@@ -693,3 +694,21 @@ async def test_settings_saved_during_a_reload_apply(hass: HomeAssistant, calls) 
     assert entry.runtime_data.options["offline_minutes"] == 99
     assert entry.runtime_data.options["cameras"] == ["camera.kitchen"]
     assert hass.states.get(LIVE)
+
+
+async def test_phones_and_dashboards_have_names(hass: HomeAssistant, calls) -> None:
+    async_mock_service(hass, "notify", "mobile_app_sam_s_phone")
+    MockConfigEntry(
+        domain="mobile_app", data={"device_name": "Sam's phone"}
+    ).add_to_hass(hass)
+    entry = await setup(hass, live=False, **OUTPUTS)
+    flow = hass.config_entries.options
+    result = await flow.async_init(entry.entry_id)
+    result = await flow.async_configure(
+        result["flow_id"], {"next_step_id": "responses"}
+    )
+    options = result["data_schema"].schema["notify"].config["options"]
+    assert {x["value"]: x["label"] for x in options} == {
+        "mobile_app_phone": "Phone",
+        "mobile_app_sam_s_phone": "Sam's phone",
+    }

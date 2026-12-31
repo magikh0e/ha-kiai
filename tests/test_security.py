@@ -277,3 +277,61 @@ async def test_names_cannot_carry_links(hass: HomeAssistant, calls) -> None:
     with pytest.raises(HomeAssistantError) as err:
         await do(hass, "alarm_arm_home")
     assert not set("[]|<>") & set(err.value.translation_placeholders["details"])
+
+
+async def test_arm_anyway_needs_the_pin_of_the_same_user(
+    hass: HomeAssistant, calls
+) -> None:
+    users = [
+        await hass.auth.async_create_user(name, group_ids=[GROUP_ID_USER])
+        for name in ("Owner", "Guest")
+    ]
+    await setup(hass, **OUTPUTS, codes=[make_code("Owner", "1111")], code_to_arm=True)
+    hub = hass.config_entries.async_entries("kiai")[0].runtime_data
+    await change(hass, WINDOW, "on")
+
+    async def arm(code=None):
+        with pytest.raises(ServiceValidationError) as err:
+            await hass.services.async_call(
+                "alarm_control_panel",
+                "alarm_arm_home",
+                {"entity_id": PANEL} | ({"code": code} if code else {}),
+                blocking=True,
+                context=Context(user_id=users[0].id),
+            )
+        return err.value.translation_key
+
+    # Without a PIN there is nothing to repeat.
+    assert await arm() in ("missing_code", "code_arm_required")
+    assert hub.refusal is None
+    assert await arm("1111") == "not_ready"
+    for user in (users[1].id, None):
+        with pytest.raises(ServiceValidationError):
+            await hub.async_arm_anyway("Guest", user)
+    assert state(hass) == "disarmed"
+    await hub.async_arm_anyway("Owner", users[0].id)
+    await settle(hass)
+    assert state(hass) == "armed_home"
+
+
+async def test_test_mode_screen_takes_a_pin(hass: HomeAssistant, calls) -> None:
+    codes = [make_code("Owner", "1111"), make_code("Helper", "2222", ["lab"])]
+    entry = await zoned(hass, codes=codes)
+    hub, flow = entry.runtime_data, hass.config_entries.options
+    result = await flow.async_init(entry.entry_id)
+    result = await flow.async_configure(
+        result["flow_id"], {"next_step_id": "test_mode"}
+    )
+    for pin, error in (
+        ({}, "test_mode_code"),
+        ({"pin": "9999"}, "wrong_code"),
+        ({"pin": "2222"}, "wrong_zone"),
+    ):
+        result = await flow.async_configure(result["flow_id"], {"enabled": True, **pin})
+        assert result["errors"] == {"base": error}
+        assert not hub.test_mode
+    result = await flow.async_configure(
+        result["flow_id"], {"enabled": True, "pin": "1111"}
+    )
+    assert result["type"] == "menu"
+    assert hub.test_mode

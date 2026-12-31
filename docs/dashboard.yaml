@@ -1,13 +1,15 @@
 # An example dashboard using only built-in cards.
 # Settings > Dashboards > Add dashboard, then Edit > Raw configuration editor.
-# Each zone is listed under "Zones", and below the house's alarm panel on the Alarm and
+# Each zone is listed under "Zones", and above the house's alarm panel on the Alarm and
 # Monitor screens, where it only shows during an alarm. Change them to your zones or delete them.
-# The live view is there twice: large on wide screens, and beside the alarm on tablets.
-# The "anyway" buttons show when something is open. They cannot ask for a PIN, so they
-# do not work if you turned on "Ask for a PIN to arm". Neither do the "Arm" zone buttons.
+# The live view, the activity list and the messages are there more than once, placed
+# differently on phones, small wall tablets and wide screens.
+# "Arm anyway" shows for two minutes after arming was refused, and says what it skips.
+# The "Arm" zone buttons cannot ask for a PIN, so they do not work if you turned on
+# "Ask for a PIN to arm".
 # Buttons use sensor.kiai_last_event only so that their icons keep their color.
-# Change the entities under "Doors and windows", "Gates and outbuildings",
-# "Motion", "Hazards" and "All cameras" to yours.
+# Change the entities on the Sensors screen (twice: "Open or active now" and the lists
+# below it) and under "All cameras" to yours.
 title: Kiaʻi
 views:
 - title: Alarm
@@ -20,21 +22,38 @@ views:
     - type: heading
       heading: Alarm
       icon: mdi:shield-home
-    - type: markdown
-      content: <ha-alert alert-type="info"><b>Test mode is on.</b> Phones get alerts marked TEST. Nothing sounds or flashes.</ha-alert>
       visibility:
       - condition: state
-        entity: switch.kiai_test_mode
-        state: 'on'
-      grid_options:
-        columns: full
+        entity: alarm_control_panel.kiai
+        state_not:
+        - triggered
+        - pending
+      - condition: state
+        entity: alarm_control_panel.kiai_lab
+        state_not:
+        - triggered
+        - pending
+      - condition: state
+        entity: alarm_control_panel.kiai_grow_room
+        state_not:
+        - triggered
+        - pending
+      - condition: state
+        entity: alarm_control_panel.kiai_outbuildings
+        state_not:
+        - triggered
+        - pending
     - type: markdown
       content: |-
         {% macro box(kind, text) %}<ha-alert alert-type="{{ kind }}">{{ text }}</ha-alert>{% endmacro %}
+        {%- macro big(kind, head, text) %}<ha-alert alert-type="{{ kind }}"><font size="5"><b>{{ head }}</b></font><br>{{ text }}</ha-alert>{% endmacro %}
         {%- macro names(ids) %}{% for i in ids %}{{ (state_attr(i,'friendly_name') or i) | string | regex_replace('[\\[\\]<>|`]',' ') | escape }}{{ ', ' if not loop.last }}{% endfor %}{% endmacro %}
         {%- macro zones(ids) %}{{ ids | map('state_attr','zone') | reject('none') | map('escape') | join(', ') or 'the alarm' }}{% endmacro %}
         {%- macro where(id) %}{{ 'the house' if state_attr(id,'zone') == 'House' else zones([id]) }}{% endmacro %}
         {%- macro clock(when) %}{{ (when | as_local).strftime('%-I:%M:%S&nbsp;%p') }}{% endmacro %}
+        {%- macro short(when) %}{{ (when | as_local).strftime('%-I:%M&nbsp;%p') }}{% endmacro %}
+        {%- macro advice(id) %}{% set k = state_attr(id,'device_class') %}{{ 'Get everyone out, then call for help.' if k in ['smoke','gas','carbon_monoxide'] else 'Find the leak and shut the water off.' if k == 'moisture' else 'Go and check.' }}{% endmacro %}
+        {%- set test = is_state('switch.kiai_test_mode','on') %}
         {%- set ps = integration_entities('kiai') | select('match','alarm_control_panel') | sort %}
         {%- set house = 'alarm_control_panel.kiai' %}
         {%- set hazards = state_attr('binary_sensor.kiai_hazard','active') or [] %}
@@ -46,46 +65,88 @@ views:
         {%- set leaving = ps | select('is_state','arming') | list %}
         {%- set off = ps | select('is_state','disarmed') | list %}
         {%- set armed = ps | reject('in', alarms + waiting + leaving + off) | list %}
-        {%- if hazards %}{{ box('error', 'Hazard: <b>' ~ names(hazards) ~ '</b>') }}{% endif %}
+        {%- for h in hazards %}{{ big('error', names([h]), 'Since ' ~ short(states[h].last_changed) ~ '. ' ~ advice(h)) }}{% endfor %}
         {%- for p in alarms %}{% set t = state_attr(p,'triggered_by') %}
-        {{- box('error', '<b>Alarm' ~ (' in ' ~ zones([p]) if state_attr(p,'zone') else '') ~ ': ' ~ (names([t]) if t else 'panic button') ~ '</b>. Disarm ' ~ where(p) ~ ' to stop it.') }}{% endfor %}
+        {{- big('error', 'Alarm' ~ (' in ' ~ where(p) if state_attr(p,'zone') else '') ~ ': ' ~ (names([t]) if t else 'panic button'), 'Disarm ' ~ where(p) ~ ' to stop it.' ~ (' This is a test: nothing sounds.' if test)) }}{% endfor %}
         {%- for p in waiting %}
-        {{- box('warning', '<b>' ~ names([state_attr(p,'triggered_by')]) ~ ' opened. Disarm ' ~ where(p) ~ ' by ' ~ clock(state_attr(p,'until')) ~ '.</b>') }}{% endfor %}
-        {%- if leaving %}{{ box('info', 'Not armed yet: <b>' ~ zones(leaving) ~ '</b>. Leave by ' ~ clock(leaving | map('state_attr','until') | max) ~ '.') }}{% endif %}
+        {{- big('warning', names([state_attr(p,'triggered_by')]) ~ ' opened', 'Disarm ' ~ where(p) ~ ' by ' ~ clock(state_attr(p,'until')) ~ '.' ~ (' This is a test: nothing sounds.' if test)) }}{% endfor %}
+        {%- set refused = state_attr('button.kiai_arm_anyway','summary') %}
+        {%- if refused %}{{ box('warning', 'Not armed (' ~ state_attr('button.kiai_arm_anyway','request') | escape ~ '). In the way: <b>' ~ state_attr('button.kiai_arm_anyway','skipping') | escape ~ '</b>') }}{% endif %}
+        {%- if leaving and not (alarms or waiting) %}{% set end = clock(leaving | map('state_attr','until') | max) %}
+        {%- if house in armed %}{{ box('info', 'House is armed. <b>' ~ zones(leaving) ~ '</b> will be too at ' ~ end ~ '.') }}
+        {%- else %}{{ box('info', 'Arming <b>' ~ zones(leaving) ~ '</b>. Leave by ' ~ end ~ '.') }}{% endif %}
+        {%- set ajar = open | reject('in', skip) | list %}{% if ajar %}{{ box('warning', 'Still open: <b>' ~ names(ajar) ~ '</b>. Close before you go.') }}{% endif %}{% endif %}
         {%- if skip %}{{ box('warning', 'Not protected: <b>' ~ names(skip) ~ '</b>') }}{% endif %}
         {%- if gone %}{{ box('warning', 'Offline: <b>' ~ names(gone) ~ '</b>') }}{% endif %}
         {%- set low = (state_attr('binary_sensor.kiai_problem','low_battery') or {}).items() | list %}
         {%- if low and not (alarms or waiting) %}{{ box('warning', 'Low battery: <b>' ~ low | map('first') | map('state_attr','friendly_name') | join(', ') | regex_replace('[\\[\\]<>|`]',' ') | escape ~ '</b>') }}{% endif %}
         {%- if house in off %}
-        {%- if open %}{{ box('info', 'Open: <b>' ~ names(open) ~ '</b>') }}{% endif %}
+        {%- if open and not (refused or leaving) %}{{ box('warning', 'Open: <b>' ~ names(open) ~ '</b>') }}{% endif %}
         {%- if armed %}{{ box('info', 'Still armed: <b>' ~ zones(armed) ~ '</b>') }}{% endif %}
-        {%- if not (open or armed or hazards or alarms or waiting or leaving or gone) %}{{ box('success', 'Disarmed. Everything is closed.') }}{% endif %}
+        {%- if not (open or refused or armed or hazards or alarms or waiting or leaving or gone) %}{{ box('success', 'Disarmed. Everything is closed.') }}{% endif %}
         {%- elif off %}{{ box('info', 'Disarmed: <b>' ~ zones(off) ~ '</b>') }}
         {%- elif not (hazards or alarms or waiting or leaving or skip or gone) %}
-        {%- if is_state('switch.kiai_test_mode','on') %}{{ box('info', 'Armed, but only as a test.') }}{% else %}{{ box('success', 'Everything is protected.') }}{% endif %}{% endif %}
+        {%- if not test %}{{ box('success', 'Everything is protected.') }}{% endif %}{% endif %}
+        {%- if test and not (alarms or waiting) %}{{ box('info', '<b>Test mode.</b> Phones get alerts marked TEST, nothing sounds.') if house in off else box('warning', '<b>Armed only as a test.</b> Phones get alerts marked TEST, nothing sounds.') }}{% endif %}
       grid_options:
         columns: full
+      visibility:
+      - condition: screen
+        media_query: '(max-width: 799px), (min-width: 1300px), (min-height: 701px)'
     - type: tile
       entity: sensor.kiai_countdown
-      name: Time left
-      icon: mdi:timer-sand
-      color: orange
+      name: Alarm goes off
+      icon: mdi:timer-alert
+      color: '#dc4338'
       visibility:
+      - condition: screen
+        media_query: '(max-width: 799px), (min-width: 1300px), (min-height: 701px)'
       - condition: state
         entity: sensor.kiai_countdown
         state_not:
         - unknown
         - unavailable
+      - condition: or
+        conditions:
+        - condition: state
+          entity: alarm_control_panel.kiai
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_lab
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_grow_room
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_outbuildings
+          state: pending
       grid_options:
         columns: full
-    - type: alarm-panel
-      entity: alarm_control_panel.kiai
-      name: House
-      states:
-      - arm_home
-      - arm_night
-      - arm_away
-      - arm_vacation
+    - type: tile
+      entity: sensor.kiai_countdown
+      name: Finished arming
+      icon: mdi:timer-sand
+      color: '#c75d00'
+      visibility:
+      - condition: screen
+        media_query: '(max-width: 799px), (min-width: 1300px), (min-height: 701px)'
+      - condition: state
+        entity: sensor.kiai_countdown
+        state_not:
+        - unknown
+        - unavailable
+      - condition: state
+        entity: alarm_control_panel.kiai
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_lab
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_grow_room
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_outbuildings
+        state_not: pending
       grid_options:
         columns: full
     - type: alarm-panel
@@ -127,127 +188,40 @@ views:
         - pending
       grid_options:
         columns: full
+    - type: alarm-panel
+      entity: alarm_control_panel.kiai
+      name: House
+      states:
+      - arm_home
+      - arm_night
+      - arm_away
+      - arm_vacation
+      grid_options:
+        columns: full
     - type: tile
-      entity: sensor.kiai_last_event
-      name: Home anyway
-      icon: mdi:shield-home-outline
-      color: orange
-      hide_state: true
+      entity: button.kiai_arm_anyway
+      name: Arm anyway
+      icon: mdi:shield-alert
+      color: '#c75d00'
+      state_content: summary
       tap_action:
         action: perform-action
-        perform_action: kiai.arm
+        perform_action: button.press
         data:
-          mode: home
-          force: true
-        confirmation:
-          text: Arm in home mode and skip anything that is open or offline?
+          entity_id: button.kiai_arm_anyway
       icon_tap_action:
-        action: perform-action
-        perform_action: kiai.arm
-        data:
-          mode: home
-          force: true
-        confirmation:
-          text: Arm in home mode and skip anything that is open or offline?
+        action: none
       visibility:
       - condition: state
-        entity: alarm_control_panel.kiai
-        state: disarmed
-      - condition: state
-        entity: binary_sensor.kiai_ready_to_arm
-        state: 'off'
-    - type: tile
-      entity: sensor.kiai_last_event
-      name: Night anyway
-      icon: mdi:shield-moon-outline
-      color: orange
-      hide_state: true
-      tap_action:
-        action: perform-action
-        perform_action: kiai.arm
-        data:
-          mode: night
-          force: true
-        confirmation:
-          text: Arm in night mode and skip anything that is open or offline?
-      icon_tap_action:
-        action: perform-action
-        perform_action: kiai.arm
-        data:
-          mode: night
-          force: true
-        confirmation:
-          text: Arm in night mode and skip anything that is open or offline?
-      visibility:
-      - condition: state
-        entity: alarm_control_panel.kiai
-        state: disarmed
-      - condition: state
-        entity: binary_sensor.kiai_ready_to_arm
-        state: 'off'
-    - type: tile
-      entity: sensor.kiai_last_event
-      name: Away anyway
-      icon: mdi:shield-lock-outline
-      color: orange
-      hide_state: true
-      tap_action:
-        action: perform-action
-        perform_action: kiai.arm
-        data:
-          mode: away
-          force: true
-        confirmation:
-          text: Arm in away mode and skip anything that is open or offline?
-      icon_tap_action:
-        action: perform-action
-        perform_action: kiai.arm
-        data:
-          mode: away
-          force: true
-        confirmation:
-          text: Arm in away mode and skip anything that is open or offline?
-      visibility:
-      - condition: state
-        entity: alarm_control_panel.kiai
-        state: disarmed
-      - condition: state
-        entity: binary_sensor.kiai_ready_to_arm
-        state: 'off'
-    - type: tile
-      entity: sensor.kiai_last_event
-      name: Vacation anyway
-      icon: mdi:shield-airplane-outline
-      color: orange
-      hide_state: true
-      tap_action:
-        action: perform-action
-        perform_action: kiai.arm
-        data:
-          mode: vacation
-          force: true
-        confirmation:
-          text: Arm in vacation mode and skip anything that is open or offline?
-      icon_tap_action:
-        action: perform-action
-        perform_action: kiai.arm
-        data:
-          mode: vacation
-          force: true
-        confirmation:
-          text: Arm in vacation mode and skip anything that is open or offline?
-      visibility:
-      - condition: state
-        entity: alarm_control_panel.kiai
-        state: disarmed
-      - condition: state
-        entity: binary_sensor.kiai_ready_to_arm
-        state: 'off'
+        entity: button.kiai_arm_anyway
+        state_not: unavailable
+      grid_options:
+        columns: full
     - type: tile
       entity: sensor.kiai_last_event
       name: Panic
       icon: mdi:alarm-light
-      color: red
+      color: '#dc4338'
       hide_state: true
       tap_action:
         action: perform-action
@@ -257,16 +231,142 @@ views:
         confirmation:
           text: Set off the alarm now?
       icon_tap_action:
+        action: none
+      grid_options:
+        columns: full
+      visibility:
+      - condition: state
+        entity: switch.kiai_test_mode
+        state_not: 'on'
+    - type: tile
+      entity: sensor.kiai_last_event
+      name: Panic
+      icon: mdi:alarm-light
+      color: '#dc4338'
+      hide_state: true
+      tap_action:
         action: perform-action
         perform_action: alarm_control_panel.alarm_trigger
         data:
           entity_id: alarm_control_panel.kiai
         confirmation:
-          text: Set off the alarm now?
+          text: Set off a test alarm? Phones get an alert marked TEST. Nothing sounds.
+      icon_tap_action:
+        action: none
       grid_options:
         columns: full
+      visibility:
+      - condition: state
+        entity: switch.kiai_test_mode
+        state: 'on'
   - type: grid
     cards:
+    - type: markdown
+      content: |-
+        {% macro box(kind, text) %}<ha-alert alert-type="{{ kind }}">{{ text }}</ha-alert>{% endmacro %}
+        {%- macro big(kind, head, text) %}<ha-alert alert-type="{{ kind }}"><font size="5"><b>{{ head }}</b></font><br>{{ text }}</ha-alert>{% endmacro %}
+        {%- macro names(ids) %}{% for i in ids %}{{ (state_attr(i,'friendly_name') or i) | string | regex_replace('[\\[\\]<>|`]',' ') | escape }}{{ ', ' if not loop.last }}{% endfor %}{% endmacro %}
+        {%- macro zones(ids) %}{{ ids | map('state_attr','zone') | reject('none') | map('escape') | join(', ') or 'the alarm' }}{% endmacro %}
+        {%- macro where(id) %}{{ 'the house' if state_attr(id,'zone') == 'House' else zones([id]) }}{% endmacro %}
+        {%- macro clock(when) %}{{ (when | as_local).strftime('%-I:%M:%S&nbsp;%p') }}{% endmacro %}
+        {%- macro short(when) %}{{ (when | as_local).strftime('%-I:%M&nbsp;%p') }}{% endmacro %}
+        {%- macro advice(id) %}{% set k = state_attr(id,'device_class') %}{{ 'Get everyone out, then call for help.' if k in ['smoke','gas','carbon_monoxide'] else 'Find the leak and shut the water off.' if k == 'moisture' else 'Go and check.' }}{% endmacro %}
+        {%- set test = is_state('switch.kiai_test_mode','on') %}
+        {%- set ps = integration_entities('kiai') | select('match','alarm_control_panel') | sort %}
+        {%- set house = 'alarm_control_panel.kiai' %}
+        {%- set hazards = state_attr('binary_sensor.kiai_hazard','active') or [] %}
+        {%- set open = state_attr('binary_sensor.kiai_ready_to_arm','open') or [] %}
+        {%- set gone = state_attr('binary_sensor.kiai_ready_to_arm','offline') or [] %}
+        {%- set skip = ps | map('state_attr','not_protected') | reject('none') | sum(start=[]) %}
+        {%- set alarms = ps | select('is_state','triggered') | list %}
+        {%- set waiting = ps | select('is_state','pending') | list %}
+        {%- set leaving = ps | select('is_state','arming') | list %}
+        {%- set off = ps | select('is_state','disarmed') | list %}
+        {%- set armed = ps | reject('in', alarms + waiting + leaving + off) | list %}
+        {%- for h in hazards %}{{ big('error', names([h]), 'Since ' ~ short(states[h].last_changed) ~ '. ' ~ advice(h)) }}{% endfor %}
+        {%- for p in alarms %}{% set t = state_attr(p,'triggered_by') %}
+        {{- big('error', 'Alarm' ~ (' in ' ~ where(p) if state_attr(p,'zone') else '') ~ ': ' ~ (names([t]) if t else 'panic button'), 'Disarm ' ~ where(p) ~ ' to stop it.' ~ (' This is a test: nothing sounds.' if test)) }}{% endfor %}
+        {%- for p in waiting %}
+        {{- big('warning', names([state_attr(p,'triggered_by')]) ~ ' opened', 'Disarm ' ~ where(p) ~ ' by ' ~ clock(state_attr(p,'until')) ~ '.' ~ (' This is a test: nothing sounds.' if test)) }}{% endfor %}
+        {%- set refused = state_attr('button.kiai_arm_anyway','summary') %}
+        {%- if refused %}{{ box('warning', 'Not armed (' ~ state_attr('button.kiai_arm_anyway','request') | escape ~ '). In the way: <b>' ~ state_attr('button.kiai_arm_anyway','skipping') | escape ~ '</b>') }}{% endif %}
+        {%- if leaving and not (alarms or waiting) %}{% set end = clock(leaving | map('state_attr','until') | max) %}
+        {%- if house in armed %}{{ box('info', 'House is armed. <b>' ~ zones(leaving) ~ '</b> will be too at ' ~ end ~ '.') }}
+        {%- else %}{{ box('info', 'Arming <b>' ~ zones(leaving) ~ '</b>. Leave by ' ~ end ~ '.') }}{% endif %}
+        {%- set ajar = open | reject('in', skip) | list %}{% if ajar %}{{ box('warning', 'Still open: <b>' ~ names(ajar) ~ '</b>. Close before you go.') }}{% endif %}{% endif %}
+        {%- if skip %}{{ box('warning', 'Not protected: <b>' ~ names(skip) ~ '</b>') }}{% endif %}
+        {%- if gone %}{{ box('warning', 'Offline: <b>' ~ names(gone) ~ '</b>') }}{% endif %}
+        {%- set low = (state_attr('binary_sensor.kiai_problem','low_battery') or {}).items() | list %}
+        {%- if low and not (alarms or waiting) %}{{ box('warning', 'Low battery: <b>' ~ low | map('first') | map('state_attr','friendly_name') | join(', ') | regex_replace('[\\[\\]<>|`]',' ') | escape ~ '</b>') }}{% endif %}
+        {%- if house in off %}
+        {%- if open and not (refused or leaving) %}{{ box('warning', 'Open: <b>' ~ names(open) ~ '</b>') }}{% endif %}
+        {%- if armed %}{{ box('info', 'Still armed: <b>' ~ zones(armed) ~ '</b>') }}{% endif %}
+        {%- if not (open or refused or armed or hazards or alarms or waiting or leaving or gone) %}{{ box('success', 'Disarmed. Everything is closed.') }}{% endif %}
+        {%- elif off %}{{ box('info', 'Disarmed: <b>' ~ zones(off) ~ '</b>') }}
+        {%- elif not (hazards or alarms or waiting or leaving or skip or gone) %}
+        {%- if not test %}{{ box('success', 'Everything is protected.') }}{% endif %}{% endif %}
+        {%- if test and not (alarms or waiting) %}{{ box('info', '<b>Test mode.</b> Phones get alerts marked TEST, nothing sounds.') if house in off else box('warning', '<b>Armed only as a test.</b> Phones get alerts marked TEST, nothing sounds.') }}{% endif %}
+      grid_options:
+        columns: full
+      visibility:
+      - condition: screen
+        media_query: '(min-width: 800px) and (max-width: 1299px) and (max-height: 700px)'
+    - type: tile
+      entity: sensor.kiai_countdown
+      name: Alarm goes off
+      icon: mdi:timer-alert
+      color: '#dc4338'
+      visibility:
+      - condition: screen
+        media_query: '(min-width: 800px) and (max-width: 1299px) and (max-height: 700px)'
+      - condition: state
+        entity: sensor.kiai_countdown
+        state_not:
+        - unknown
+        - unavailable
+      - condition: or
+        conditions:
+        - condition: state
+          entity: alarm_control_panel.kiai
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_lab
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_grow_room
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_outbuildings
+          state: pending
+      grid_options:
+        columns: full
+    - type: tile
+      entity: sensor.kiai_countdown
+      name: Finished arming
+      icon: mdi:timer-sand
+      color: '#c75d00'
+      visibility:
+      - condition: screen
+        media_query: '(min-width: 800px) and (max-width: 1299px) and (max-height: 700px)'
+      - condition: state
+        entity: sensor.kiai_countdown
+        state_not:
+        - unknown
+        - unavailable
+      - condition: state
+        entity: alarm_control_panel.kiai
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_lab
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_grow_room
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_outbuildings
+        state_not: pending
+      grid_options:
+        columns: full
     - type: heading
       heading: Zones
       icon: mdi:home-group
@@ -283,9 +383,9 @@ views:
         state_not: unavailable
     - type: tile
       entity: sensor.kiai_last_event
-      name: Arm
+      name: Arm Lab
       icon: mdi:shield-lock
-      color: green
+      color: '#1e8f2d'
       hide_state: true
       tap_action:
         action: perform-action
@@ -294,25 +394,20 @@ views:
           mode: away
           panel: alarm_control_panel.kiai_lab
       icon_tap_action:
-        action: perform-action
-        perform_action: kiai.arm
-        data:
-          mode: away
-          panel: alarm_control_panel.kiai_lab
+        action: none
       visibility:
       - condition: state
         entity: alarm_control_panel.kiai_lab
         state: disarmed
     - type: tile
       entity: alarm_control_panel.kiai_lab
-      name: Disarm
+      name: Disarm…
       icon: mdi:shield-off
-      color: red
-      hide_state: true
+      color: '#dc4338'
       tap_action:
         action: more-info
       icon_tap_action:
-        action: more-info
+        action: none
       visibility:
       - condition: state
         entity: alarm_control_panel.kiai_lab
@@ -320,6 +415,7 @@ views:
         - disarmed
         - unavailable
         - unknown
+      state_content: zone
     - type: tile
       entity: alarm_control_panel.kiai_grow_room
       name: Grow room
@@ -329,9 +425,9 @@ views:
         state_not: unavailable
     - type: tile
       entity: sensor.kiai_last_event
-      name: Arm
+      name: Arm Grow room
       icon: mdi:shield-lock
-      color: green
+      color: '#1e8f2d'
       hide_state: true
       tap_action:
         action: perform-action
@@ -340,25 +436,20 @@ views:
           mode: away
           panel: alarm_control_panel.kiai_grow_room
       icon_tap_action:
-        action: perform-action
-        perform_action: kiai.arm
-        data:
-          mode: away
-          panel: alarm_control_panel.kiai_grow_room
+        action: none
       visibility:
       - condition: state
         entity: alarm_control_panel.kiai_grow_room
         state: disarmed
     - type: tile
       entity: alarm_control_panel.kiai_grow_room
-      name: Disarm
+      name: Disarm…
       icon: mdi:shield-off
-      color: red
-      hide_state: true
+      color: '#dc4338'
       tap_action:
         action: more-info
       icon_tap_action:
-        action: more-info
+        action: none
       visibility:
       - condition: state
         entity: alarm_control_panel.kiai_grow_room
@@ -366,6 +457,7 @@ views:
         - disarmed
         - unavailable
         - unknown
+      state_content: zone
     - type: tile
       entity: alarm_control_panel.kiai_outbuildings
       name: Outbuildings
@@ -375,9 +467,9 @@ views:
         state_not: unavailable
     - type: tile
       entity: sensor.kiai_last_event
-      name: Arm
+      name: Arm Outbuildings
       icon: mdi:shield-lock
-      color: green
+      color: '#1e8f2d'
       hide_state: true
       tap_action:
         action: perform-action
@@ -386,25 +478,20 @@ views:
           mode: away
           panel: alarm_control_panel.kiai_outbuildings
       icon_tap_action:
-        action: perform-action
-        perform_action: kiai.arm
-        data:
-          mode: away
-          panel: alarm_control_panel.kiai_outbuildings
+        action: none
       visibility:
       - condition: state
         entity: alarm_control_panel.kiai_outbuildings
         state: disarmed
     - type: tile
       entity: alarm_control_panel.kiai_outbuildings
-      name: Disarm
+      name: Disarm…
       icon: mdi:shield-off
-      color: red
-      hide_state: true
+      color: '#dc4338'
       tap_action:
         action: more-info
       icon_tap_action:
-        action: more-info
+        action: none
       visibility:
       - condition: state
         entity: alarm_control_panel.kiai_outbuildings
@@ -412,13 +499,15 @@ views:
         - disarmed
         - unavailable
         - unknown
+      state_content: zone
     - type: heading
       heading: System
       icon: mdi:cog
     - type: tile
       entity: binary_sensor.kiai_ready_to_arm
       name: Ready to arm
-      color: green
+      color: '#1e8f2d'
+      state_content: summary
     - type: tile
       entity: binary_sensor.kiai_problem
       name: Sensor problems
@@ -431,7 +520,46 @@ views:
       tap_action:
         action: more-info
       icon_tap_action:
-        action: more-info
+        action: none
+    - type: tile
+      entity: sensor.kiai_last_event
+      color: '#0b7fab'
+      name: All sensors
+      icon: mdi:door
+      hide_state: true
+      tap_action:
+        action: navigate
+        navigation_path: sensors
+      icon_tap_action:
+        action: none
+      grid_options:
+        columns: full
+    - type: heading
+      heading: Activity
+      icon: mdi:history
+      visibility:
+      - condition: screen
+        media_query: '(max-width: 1299px)'
+    - type: markdown
+      content: |-
+        {% set loud = ['triggered','hazard'] %}{% set h = state_attr('sensor.kiai_last_event','history') or [] %}
+        {%- set ns = namespace(rows=[]) %}
+        {%- for e in h %}{% set when = (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') %}
+        {%- set own = e.zone and e.message.startswith(e.zone ~ ': ') %}{% set what = e.message[(e.zone | length) + 2:] if own else e.message %}
+        {%- set last = ns.rows[-1] if ns.rows else none %}
+        {%- if own and last and last.zones and last.what == what and last.when == when and last.test == e.test_mode %}
+        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[e.zone] + last.zones)] %}
+        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[e.zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
+        {%- set rows = ns.rows[:6] + (ns.rows[6:] | selectattr('kind','in',loud) | list)[:2] %}
+        {%- if h %}| When | What happened |
+        |:--|:--|
+        {% for e in rows %}{% set b = '**' if e.kind in loud else '' %}| {{ e.when }} | {{ b ~ (e.zones | join(', ') ~ ': ' if e.zones) ~ e.what ~ b }}{{ ' *(test)*' if e.test and e.kind != 'test_mode' }} |
+        {% endfor %}{% else %}Nothing yet.{% endif %}
+      grid_options:
+        columns: full
+      visibility:
+      - condition: screen
+        media_query: '(max-width: 1299px)'
   - type: grid
     cards:
     - type: heading
@@ -440,13 +568,23 @@ views:
     - type: markdown
       content: |-
         {% set loud = ['triggered','hazard'] %}{% set h = state_attr('sensor.kiai_last_event','history') or [] %}
-        {%- set rows = h[:6] + (h[6:] | selectattr('kind','in',loud) | list)[:2] %}
+        {%- set ns = namespace(rows=[]) %}
+        {%- for e in h %}{% set when = (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') %}
+        {%- set own = e.zone and e.message.startswith(e.zone ~ ': ') %}{% set what = e.message[(e.zone | length) + 2:] if own else e.message %}
+        {%- set last = ns.rows[-1] if ns.rows else none %}
+        {%- if own and last and last.zones and last.what == what and last.when == when and last.test == e.test_mode %}
+        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[e.zone] + last.zones)] %}
+        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[e.zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
+        {%- set rows = ns.rows[:6] + (ns.rows[6:] | selectattr('kind','in',loud) | list)[:2] %}
         {%- if h %}| When | What happened |
         |:--|:--|
-        {% for e in rows %}{% set b = '**' if e.kind in loud else '' %}| {{ (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') }} | {{ b ~ e.message ~ b }}{{ ' *(test)*' if e.test_mode and e.kind != 'test_mode' }} |
+        {% for e in rows %}{% set b = '**' if e.kind in loud else '' %}| {{ e.when }} | {{ b ~ (e.zones | join(', ') ~ ': ' if e.zones) ~ e.what ~ b }}{{ ' *(test)*' if e.test and e.kind != 'test_mode' }} |
         {% endfor %}{% else %}Nothing yet.{% endif %}
       grid_options:
         columns: full
+    visibility:
+    - condition: screen
+      media_query: '(min-width: 1300px)'
   icon: mdi:shield-home
   show_icon_and_title: true
 - title: Monitor
@@ -460,21 +598,38 @@ views:
     - type: heading
       heading: Alarm
       icon: mdi:shield-home
-    - type: markdown
-      content: <ha-alert alert-type="info"><b>Test mode is on.</b> Phones get alerts marked TEST. Nothing sounds or flashes.</ha-alert>
       visibility:
       - condition: state
-        entity: switch.kiai_test_mode
-        state: 'on'
-      grid_options:
-        columns: full
+        entity: alarm_control_panel.kiai
+        state_not:
+        - triggered
+        - pending
+      - condition: state
+        entity: alarm_control_panel.kiai_lab
+        state_not:
+        - triggered
+        - pending
+      - condition: state
+        entity: alarm_control_panel.kiai_grow_room
+        state_not:
+        - triggered
+        - pending
+      - condition: state
+        entity: alarm_control_panel.kiai_outbuildings
+        state_not:
+        - triggered
+        - pending
     - type: markdown
       content: |-
         {% macro box(kind, text) %}<ha-alert alert-type="{{ kind }}">{{ text }}</ha-alert>{% endmacro %}
+        {%- macro big(kind, head, text) %}<ha-alert alert-type="{{ kind }}"><font size="5"><b>{{ head }}</b></font><br>{{ text }}</ha-alert>{% endmacro %}
         {%- macro names(ids) %}{% for i in ids %}{{ (state_attr(i,'friendly_name') or i) | string | regex_replace('[\\[\\]<>|`]',' ') | escape }}{{ ', ' if not loop.last }}{% endfor %}{% endmacro %}
         {%- macro zones(ids) %}{{ ids | map('state_attr','zone') | reject('none') | map('escape') | join(', ') or 'the alarm' }}{% endmacro %}
         {%- macro where(id) %}{{ 'the house' if state_attr(id,'zone') == 'House' else zones([id]) }}{% endmacro %}
         {%- macro clock(when) %}{{ (when | as_local).strftime('%-I:%M:%S&nbsp;%p') }}{% endmacro %}
+        {%- macro short(when) %}{{ (when | as_local).strftime('%-I:%M&nbsp;%p') }}{% endmacro %}
+        {%- macro advice(id) %}{% set k = state_attr(id,'device_class') %}{{ 'Get everyone out, then call for help.' if k in ['smoke','gas','carbon_monoxide'] else 'Find the leak and shut the water off.' if k == 'moisture' else 'Go and check.' }}{% endmacro %}
+        {%- set test = is_state('switch.kiai_test_mode','on') %}
         {%- set ps = integration_entities('kiai') | select('match','alarm_control_panel') | sort %}
         {%- set house = 'alarm_control_panel.kiai' %}
         {%- set hazards = state_attr('binary_sensor.kiai_hazard','active') or [] %}
@@ -486,46 +641,88 @@ views:
         {%- set leaving = ps | select('is_state','arming') | list %}
         {%- set off = ps | select('is_state','disarmed') | list %}
         {%- set armed = ps | reject('in', alarms + waiting + leaving + off) | list %}
-        {%- if hazards %}{{ box('error', 'Hazard: <b>' ~ names(hazards) ~ '</b>') }}{% endif %}
+        {%- for h in hazards %}{{ big('error', names([h]), 'Since ' ~ short(states[h].last_changed) ~ '. ' ~ advice(h)) }}{% endfor %}
         {%- for p in alarms %}{% set t = state_attr(p,'triggered_by') %}
-        {{- box('error', '<b>Alarm' ~ (' in ' ~ zones([p]) if state_attr(p,'zone') else '') ~ ': ' ~ (names([t]) if t else 'panic button') ~ '</b>. Disarm ' ~ where(p) ~ ' to stop it.') }}{% endfor %}
+        {{- big('error', 'Alarm' ~ (' in ' ~ where(p) if state_attr(p,'zone') else '') ~ ': ' ~ (names([t]) if t else 'panic button'), 'Disarm ' ~ where(p) ~ ' to stop it.' ~ (' This is a test: nothing sounds.' if test)) }}{% endfor %}
         {%- for p in waiting %}
-        {{- box('warning', '<b>' ~ names([state_attr(p,'triggered_by')]) ~ ' opened. Disarm ' ~ where(p) ~ ' by ' ~ clock(state_attr(p,'until')) ~ '.</b>') }}{% endfor %}
-        {%- if leaving %}{{ box('info', 'Not armed yet: <b>' ~ zones(leaving) ~ '</b>. Leave by ' ~ clock(leaving | map('state_attr','until') | max) ~ '.') }}{% endif %}
+        {{- big('warning', names([state_attr(p,'triggered_by')]) ~ ' opened', 'Disarm ' ~ where(p) ~ ' by ' ~ clock(state_attr(p,'until')) ~ '.' ~ (' This is a test: nothing sounds.' if test)) }}{% endfor %}
+        {%- set refused = state_attr('button.kiai_arm_anyway','summary') %}
+        {%- if refused %}{{ box('warning', 'Not armed (' ~ state_attr('button.kiai_arm_anyway','request') | escape ~ '). In the way: <b>' ~ state_attr('button.kiai_arm_anyway','skipping') | escape ~ '</b>') }}{% endif %}
+        {%- if leaving and not (alarms or waiting) %}{% set end = clock(leaving | map('state_attr','until') | max) %}
+        {%- if house in armed %}{{ box('info', 'House is armed. <b>' ~ zones(leaving) ~ '</b> will be too at ' ~ end ~ '.') }}
+        {%- else %}{{ box('info', 'Arming <b>' ~ zones(leaving) ~ '</b>. Leave by ' ~ end ~ '.') }}{% endif %}
+        {%- set ajar = open | reject('in', skip) | list %}{% if ajar %}{{ box('warning', 'Still open: <b>' ~ names(ajar) ~ '</b>. Close before you go.') }}{% endif %}{% endif %}
         {%- if skip %}{{ box('warning', 'Not protected: <b>' ~ names(skip) ~ '</b>') }}{% endif %}
         {%- if gone %}{{ box('warning', 'Offline: <b>' ~ names(gone) ~ '</b>') }}{% endif %}
         {%- set low = (state_attr('binary_sensor.kiai_problem','low_battery') or {}).items() | list %}
         {%- if low and not (alarms or waiting) %}{{ box('warning', 'Low battery: <b>' ~ low | map('first') | map('state_attr','friendly_name') | join(', ') | regex_replace('[\\[\\]<>|`]',' ') | escape ~ '</b>') }}{% endif %}
         {%- if house in off %}
-        {%- if open %}{{ box('info', 'Open: <b>' ~ names(open) ~ '</b>') }}{% endif %}
+        {%- if open and not (refused or leaving) %}{{ box('warning', 'Open: <b>' ~ names(open) ~ '</b>') }}{% endif %}
         {%- if armed %}{{ box('info', 'Still armed: <b>' ~ zones(armed) ~ '</b>') }}{% endif %}
-        {%- if not (open or armed or hazards or alarms or waiting or leaving or gone) %}{{ box('success', 'Disarmed. Everything is closed.') }}{% endif %}
+        {%- if not (open or refused or armed or hazards or alarms or waiting or leaving or gone) %}{{ box('success', 'Disarmed. Everything is closed.') }}{% endif %}
         {%- elif off %}{{ box('info', 'Disarmed: <b>' ~ zones(off) ~ '</b>') }}
         {%- elif not (hazards or alarms or waiting or leaving or skip or gone) %}
-        {%- if is_state('switch.kiai_test_mode','on') %}{{ box('info', 'Armed, but only as a test.') }}{% else %}{{ box('success', 'Everything is protected.') }}{% endif %}{% endif %}
+        {%- if not test %}{{ box('success', 'Everything is protected.') }}{% endif %}{% endif %}
+        {%- if test and not (alarms or waiting) %}{{ box('info', '<b>Test mode.</b> Phones get alerts marked TEST, nothing sounds.') if house in off else box('warning', '<b>Armed only as a test.</b> Phones get alerts marked TEST, nothing sounds.') }}{% endif %}
       grid_options:
         columns: full
+      visibility:
+      - condition: screen
+        media_query: '(max-width: 799px), (min-width: 1300px), (min-height: 701px)'
     - type: tile
       entity: sensor.kiai_countdown
-      name: Time left
-      icon: mdi:timer-sand
-      color: orange
+      name: Alarm goes off
+      icon: mdi:timer-alert
+      color: '#dc4338'
       visibility:
+      - condition: screen
+        media_query: '(max-width: 799px), (min-width: 1300px), (min-height: 701px)'
       - condition: state
         entity: sensor.kiai_countdown
         state_not:
         - unknown
         - unavailable
+      - condition: or
+        conditions:
+        - condition: state
+          entity: alarm_control_panel.kiai
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_lab
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_grow_room
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_outbuildings
+          state: pending
       grid_options:
         columns: full
-    - type: alarm-panel
-      entity: alarm_control_panel.kiai
-      name: House
-      states:
-      - arm_home
-      - arm_night
-      - arm_away
-      - arm_vacation
+    - type: tile
+      entity: sensor.kiai_countdown
+      name: Finished arming
+      icon: mdi:timer-sand
+      color: '#c75d00'
+      visibility:
+      - condition: screen
+        media_query: '(max-width: 799px), (min-width: 1300px), (min-height: 701px)'
+      - condition: state
+        entity: sensor.kiai_countdown
+        state_not:
+        - unknown
+        - unavailable
+      - condition: state
+        entity: alarm_control_panel.kiai
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_lab
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_grow_room
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_outbuildings
+        state_not: pending
       grid_options:
         columns: full
     - type: alarm-panel
@@ -567,11 +764,40 @@ views:
         - pending
       grid_options:
         columns: full
+    - type: alarm-panel
+      entity: alarm_control_panel.kiai
+      name: House
+      states:
+      - arm_home
+      - arm_night
+      - arm_away
+      - arm_vacation
+      grid_options:
+        columns: full
+    - type: tile
+      entity: button.kiai_arm_anyway
+      name: Arm anyway
+      icon: mdi:shield-alert
+      color: '#c75d00'
+      state_content: summary
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        data:
+          entity_id: button.kiai_arm_anyway
+      icon_tap_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: button.kiai_arm_anyway
+        state_not: unavailable
+      grid_options:
+        columns: full
     - type: tile
       entity: sensor.kiai_last_event
       name: Panic
       icon: mdi:alarm-light
-      color: red
+      color: '#dc4338'
       hide_state: true
       tap_action:
         action: perform-action
@@ -581,27 +807,60 @@ views:
         confirmation:
           text: Set off the alarm now?
       icon_tap_action:
+        action: none
+      grid_options:
+        columns: full
+      visibility:
+      - condition: state
+        entity: switch.kiai_test_mode
+        state_not: 'on'
+    - type: tile
+      entity: sensor.kiai_last_event
+      name: Panic
+      icon: mdi:alarm-light
+      color: '#dc4338'
+      hide_state: true
+      tap_action:
         action: perform-action
         perform_action: alarm_control_panel.alarm_trigger
         data:
           entity_id: alarm_control_panel.kiai
         confirmation:
-          text: Set off the alarm now?
+          text: Set off a test alarm? Phones get an alert marked TEST. Nothing sounds.
+      icon_tap_action:
+        action: none
       grid_options:
         columns: full
+      visibility:
+      - condition: state
+        entity: switch.kiai_test_mode
+        state: 'on'
     - type: heading
       heading: Activity
       icon: mdi:history
+      visibility:
+      - condition: screen
+        media_query: '(min-width: 1300px)'
     - type: markdown
       content: |-
         {% set loud = ['triggered','hazard'] %}{% set h = state_attr('sensor.kiai_last_event','history') or [] %}
-        {%- set rows = h[:6] + (h[6:] | selectattr('kind','in',loud) | list)[:2] %}
+        {%- set ns = namespace(rows=[]) %}
+        {%- for e in h %}{% set when = (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') %}
+        {%- set own = e.zone and e.message.startswith(e.zone ~ ': ') %}{% set what = e.message[(e.zone | length) + 2:] if own else e.message %}
+        {%- set last = ns.rows[-1] if ns.rows else none %}
+        {%- if own and last and last.zones and last.what == what and last.when == when and last.test == e.test_mode %}
+        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[e.zone] + last.zones)] %}
+        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[e.zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
+        {%- set rows = ns.rows[:6] + (ns.rows[6:] | selectattr('kind','in',loud) | list)[:2] %}
         {%- if h %}| When | What happened |
         |:--|:--|
-        {% for e in rows %}{% set b = '**' if e.kind in loud else '' %}| {{ (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') }} | {{ b ~ e.message ~ b }}{{ ' *(test)*' if e.test_mode and e.kind != 'test_mode' }} |
+        {% for e in rows %}{% set b = '**' if e.kind in loud else '' %}| {{ e.when }} | {{ b ~ (e.zones | join(', ') ~ ': ' if e.zones) ~ e.what ~ b }}{{ ' *(test)*' if e.test and e.kind != 'test_mode' }} |
         {% endfor %}{% else %}Nothing yet.{% endif %}
       grid_options:
         columns: full
+      visibility:
+      - condition: screen
+        media_query: '(min-width: 1300px)'
   - type: grid
     column_span: 2
     visibility:
@@ -629,6 +888,112 @@ views:
     - condition: screen
       media_query: '(max-width: 1299px)'
     cards:
+    - type: markdown
+      content: |-
+        {% macro box(kind, text) %}<ha-alert alert-type="{{ kind }}">{{ text }}</ha-alert>{% endmacro %}
+        {%- macro big(kind, head, text) %}<ha-alert alert-type="{{ kind }}"><font size="5"><b>{{ head }}</b></font><br>{{ text }}</ha-alert>{% endmacro %}
+        {%- macro names(ids) %}{% for i in ids %}{{ (state_attr(i,'friendly_name') or i) | string | regex_replace('[\\[\\]<>|`]',' ') | escape }}{{ ', ' if not loop.last }}{% endfor %}{% endmacro %}
+        {%- macro zones(ids) %}{{ ids | map('state_attr','zone') | reject('none') | map('escape') | join(', ') or 'the alarm' }}{% endmacro %}
+        {%- macro where(id) %}{{ 'the house' if state_attr(id,'zone') == 'House' else zones([id]) }}{% endmacro %}
+        {%- macro clock(when) %}{{ (when | as_local).strftime('%-I:%M:%S&nbsp;%p') }}{% endmacro %}
+        {%- macro short(when) %}{{ (when | as_local).strftime('%-I:%M&nbsp;%p') }}{% endmacro %}
+        {%- macro advice(id) %}{% set k = state_attr(id,'device_class') %}{{ 'Get everyone out, then call for help.' if k in ['smoke','gas','carbon_monoxide'] else 'Find the leak and shut the water off.' if k == 'moisture' else 'Go and check.' }}{% endmacro %}
+        {%- set test = is_state('switch.kiai_test_mode','on') %}
+        {%- set ps = integration_entities('kiai') | select('match','alarm_control_panel') | sort %}
+        {%- set house = 'alarm_control_panel.kiai' %}
+        {%- set hazards = state_attr('binary_sensor.kiai_hazard','active') or [] %}
+        {%- set open = state_attr('binary_sensor.kiai_ready_to_arm','open') or [] %}
+        {%- set gone = state_attr('binary_sensor.kiai_ready_to_arm','offline') or [] %}
+        {%- set skip = ps | map('state_attr','not_protected') | reject('none') | sum(start=[]) %}
+        {%- set alarms = ps | select('is_state','triggered') | list %}
+        {%- set waiting = ps | select('is_state','pending') | list %}
+        {%- set leaving = ps | select('is_state','arming') | list %}
+        {%- set off = ps | select('is_state','disarmed') | list %}
+        {%- set armed = ps | reject('in', alarms + waiting + leaving + off) | list %}
+        {%- for h in hazards %}{{ big('error', names([h]), 'Since ' ~ short(states[h].last_changed) ~ '. ' ~ advice(h)) }}{% endfor %}
+        {%- for p in alarms %}{% set t = state_attr(p,'triggered_by') %}
+        {{- big('error', 'Alarm' ~ (' in ' ~ where(p) if state_attr(p,'zone') else '') ~ ': ' ~ (names([t]) if t else 'panic button'), 'Disarm ' ~ where(p) ~ ' to stop it.' ~ (' This is a test: nothing sounds.' if test)) }}{% endfor %}
+        {%- for p in waiting %}
+        {{- big('warning', names([state_attr(p,'triggered_by')]) ~ ' opened', 'Disarm ' ~ where(p) ~ ' by ' ~ clock(state_attr(p,'until')) ~ '.' ~ (' This is a test: nothing sounds.' if test)) }}{% endfor %}
+        {%- set refused = state_attr('button.kiai_arm_anyway','summary') %}
+        {%- if refused %}{{ box('warning', 'Not armed (' ~ state_attr('button.kiai_arm_anyway','request') | escape ~ '). In the way: <b>' ~ state_attr('button.kiai_arm_anyway','skipping') | escape ~ '</b>') }}{% endif %}
+        {%- if leaving and not (alarms or waiting) %}{% set end = clock(leaving | map('state_attr','until') | max) %}
+        {%- if house in armed %}{{ box('info', 'House is armed. <b>' ~ zones(leaving) ~ '</b> will be too at ' ~ end ~ '.') }}
+        {%- else %}{{ box('info', 'Arming <b>' ~ zones(leaving) ~ '</b>. Leave by ' ~ end ~ '.') }}{% endif %}
+        {%- set ajar = open | reject('in', skip) | list %}{% if ajar %}{{ box('warning', 'Still open: <b>' ~ names(ajar) ~ '</b>. Close before you go.') }}{% endif %}{% endif %}
+        {%- if skip %}{{ box('warning', 'Not protected: <b>' ~ names(skip) ~ '</b>') }}{% endif %}
+        {%- if gone %}{{ box('warning', 'Offline: <b>' ~ names(gone) ~ '</b>') }}{% endif %}
+        {%- set low = (state_attr('binary_sensor.kiai_problem','low_battery') or {}).items() | list %}
+        {%- if low and not (alarms or waiting) %}{{ box('warning', 'Low battery: <b>' ~ low | map('first') | map('state_attr','friendly_name') | join(', ') | regex_replace('[\\[\\]<>|`]',' ') | escape ~ '</b>') }}{% endif %}
+        {%- if house in off %}
+        {%- if open and not (refused or leaving) %}{{ box('warning', 'Open: <b>' ~ names(open) ~ '</b>') }}{% endif %}
+        {%- if armed %}{{ box('info', 'Still armed: <b>' ~ zones(armed) ~ '</b>') }}{% endif %}
+        {%- if not (open or refused or armed or hazards or alarms or waiting or leaving or gone) %}{{ box('success', 'Disarmed. Everything is closed.') }}{% endif %}
+        {%- elif off %}{{ box('info', 'Disarmed: <b>' ~ zones(off) ~ '</b>') }}
+        {%- elif not (hazards or alarms or waiting or leaving or skip or gone) %}
+        {%- if not test %}{{ box('success', 'Everything is protected.') }}{% endif %}{% endif %}
+        {%- if test and not (alarms or waiting) %}{{ box('info', '<b>Test mode.</b> Phones get alerts marked TEST, nothing sounds.') if house in off else box('warning', '<b>Armed only as a test.</b> Phones get alerts marked TEST, nothing sounds.') }}{% endif %}
+      grid_options:
+        columns: full
+      visibility:
+      - condition: screen
+        media_query: '(min-width: 800px) and (max-width: 1299px) and (max-height: 700px)'
+    - type: tile
+      entity: sensor.kiai_countdown
+      name: Alarm goes off
+      icon: mdi:timer-alert
+      color: '#dc4338'
+      visibility:
+      - condition: screen
+        media_query: '(min-width: 800px) and (max-width: 1299px) and (max-height: 700px)'
+      - condition: state
+        entity: sensor.kiai_countdown
+        state_not:
+        - unknown
+        - unavailable
+      - condition: or
+        conditions:
+        - condition: state
+          entity: alarm_control_panel.kiai
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_lab
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_grow_room
+          state: pending
+        - condition: state
+          entity: alarm_control_panel.kiai_outbuildings
+          state: pending
+      grid_options:
+        columns: full
+    - type: tile
+      entity: sensor.kiai_countdown
+      name: Finished arming
+      icon: mdi:timer-sand
+      color: '#c75d00'
+      visibility:
+      - condition: screen
+        media_query: '(min-width: 800px) and (max-width: 1299px) and (max-height: 700px)'
+      - condition: state
+        entity: sensor.kiai_countdown
+        state_not:
+        - unknown
+        - unavailable
+      - condition: state
+        entity: alarm_control_panel.kiai
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_lab
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_grow_room
+        state_not: pending
+      - condition: state
+        entity: alarm_control_panel.kiai_outbuildings
+        state_not: pending
+      grid_options:
+        columns: full
     - type: heading
       heading: Live view
       icon: mdi:cctv
@@ -643,6 +1008,31 @@ views:
       show_state: false
       show_name: false
       camera_view: live
+      grid_options:
+        columns: full
+  - type: grid
+    visibility:
+    - condition: screen
+      media_query: '(max-width: 1299px)'
+    cards:
+    - type: heading
+      heading: Activity
+      icon: mdi:history
+    - type: markdown
+      content: |-
+        {% set loud = ['triggered','hazard'] %}{% set h = state_attr('sensor.kiai_last_event','history') or [] %}
+        {%- set ns = namespace(rows=[]) %}
+        {%- for e in h %}{% set when = (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') %}
+        {%- set own = e.zone and e.message.startswith(e.zone ~ ': ') %}{% set what = e.message[(e.zone | length) + 2:] if own else e.message %}
+        {%- set last = ns.rows[-1] if ns.rows else none %}
+        {%- if own and last and last.zones and last.what == what and last.when == when and last.test == e.test_mode %}
+        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[e.zone] + last.zones)] %}
+        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[e.zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
+        {%- set rows = ns.rows[:6] + (ns.rows[6:] | selectattr('kind','in',loud) | list)[:2] %}
+        {%- if h %}| When | What happened |
+        |:--|:--|
+        {% for e in rows %}{% set b = '**' if e.kind in loud else '' %}| {{ e.when }} | {{ b ~ (e.zones | join(', ') ~ ': ' if e.zones) ~ e.what ~ b }}{{ ' *(test)*' if e.test and e.kind != 'test_mode' }} |
+        {% endfor %}{% else %}Nothing yet.{% endif %}
       grid_options:
         columns: full
   - type: grid
@@ -702,6 +1092,72 @@ views:
   max_columns: 3
   sections:
   - type: grid
+    column_span: 3
+    cards:
+    - type: entity-filter
+      entities:
+      - entity: binary_sensor.front_door
+        secondary_info: last-changed
+      - entity: binary_sensor.back_door
+        secondary_info: last-changed
+      - entity: binary_sensor.lanai_door
+        secondary_info: last-changed
+      - entity: binary_sensor.bedroom_door
+        secondary_info: last-changed
+      - entity: binary_sensor.kitchen_window
+        secondary_info: last-changed
+      - entity: binary_sensor.bedroom_window
+        secondary_info: last-changed
+      - entity: binary_sensor.water_heater_leak
+        secondary_info: last-changed
+      - entity: binary_sensor.grow_room_leak
+        secondary_info: last-changed
+      - entity: binary_sensor.laundry_leak
+        secondary_info: last-changed
+      - entity: binary_sensor.garage_carbon_monoxide
+        secondary_info: last-changed
+      - entity: binary_sensor.kitchen_smoke
+        secondary_info: last-changed
+      - entity: binary_sensor.lab_smoke
+        secondary_info: last-changed
+      - entity: binary_sensor.driveway_gate
+        secondary_info: last-changed
+      - entity: binary_sensor.side_gate
+        secondary_info: last-changed
+      - entity: binary_sensor.back_gate
+        secondary_info: last-changed
+      - entity: binary_sensor.shed_door
+        secondary_info: last-changed
+      - entity: binary_sensor.garage_door
+        secondary_info: last-changed
+      - entity: binary_sensor.garage_side_door
+        secondary_info: last-changed
+      - entity: binary_sensor.lab_door
+        secondary_info: last-changed
+      - entity: binary_sensor.grow_room_door
+        secondary_info: last-changed
+      - entity: binary_sensor.hallway_motion
+        secondary_info: last-changed
+      - entity: binary_sensor.living_room_motion
+        secondary_info: last-changed
+      - entity: binary_sensor.kitchen_motion
+        secondary_info: last-changed
+      - entity: binary_sensor.garage_motion
+        secondary_info: last-changed
+      - entity: binary_sensor.lab_motion
+        secondary_info: last-changed
+      - entity: binary_sensor.grow_room_motion
+        secondary_info: last-changed
+      conditions:
+      - condition: state
+        state: 'on'
+      show_empty: false
+      card:
+        type: entities
+        title: Open or active now
+      grid_options:
+        columns: full
+  - type: grid
     cards:
     - type: heading
       heading: Doors and windows
@@ -709,102 +1165,42 @@ views:
     - type: tile
       entity: binary_sensor.front_door
       name: Front door
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.back_door
       name: Back door
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.lanai_door
       name: Lanai door
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.bedroom_door
       name: Bedroom door
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.kitchen_window
       name: Kitchen window
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.bedroom_window
       name: Bedroom window
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: heading
       heading: Hazards
       icon: mdi:water-alert
     - type: tile
       entity: binary_sensor.water_heater_leak
-      name: Water heater leak
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
+      name: Water heater
     - type: tile
       entity: binary_sensor.grow_room_leak
-      name: Grow room leak
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
+      name: Grow room
     - type: tile
       entity: binary_sensor.laundry_leak
-      name: Laundry leak
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
+      name: Laundry
     - type: tile
       entity: binary_sensor.garage_carbon_monoxide
       name: Garage CO
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.kitchen_smoke
       name: Kitchen smoke
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.lab_smoke
       name: Lab smoke
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
   - type: grid
     cards:
     - type: heading
@@ -813,67 +1209,27 @@ views:
     - type: tile
       entity: binary_sensor.driveway_gate
       name: Driveway gate
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.side_gate
       name: Side gate
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.back_gate
       name: Back gate
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.shed_door
       name: Shed door
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.garage_door
       name: Garage door
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.garage_side_door
       name: Garage side door
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.lab_door
       name: Lab door
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
     - type: tile
       entity: binary_sensor.grow_room_door
       name: Grow room door
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
   - type: grid
     cards:
     - type: heading
@@ -881,49 +1237,21 @@ views:
       icon: mdi:motion-sensor
     - type: tile
       entity: binary_sensor.hallway_motion
-      name: Hallway motion
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
+      name: Hallway
     - type: tile
       entity: binary_sensor.living_room_motion
-      name: Living room motion
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
+      name: Living room
     - type: tile
       entity: binary_sensor.kitchen_motion
-      name: Kitchen motion
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
+      name: Kitchen
     - type: tile
       entity: binary_sensor.garage_motion
-      name: Garage motion
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
+      name: Garage
     - type: tile
       entity: binary_sensor.lab_motion
-      name: Lab motion
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
+      name: Lab
     - type: tile
       entity: binary_sensor.grow_room_motion
-      name: Grow room motion
-      state_content:
-      - state
-      - last_changed
-      grid_options:
-        columns: full
+      name: Grow room
+  subview: true
+  back_path: home

@@ -45,7 +45,17 @@ class Ready(KiaiEntity, BinarySensorEntity):
         """Return what is in the way."""
         # Home mode has no exit delay, so it lists every open door.
         engines = [zone.engine for zone in self.hub.zones]
+        ready = self.hub.ready_modes()
+        blocked = [mode for mode in Mode if mode not in ready]
+        if not blocked:
+            summary = "Every mode"
+        elif len(blocked) == 1:
+            summary = f"All but {blocked[0]}"
+        else:
+            summary = ", ".join(ready).capitalize() or "No mode"
         return {
+            "modes": ready,
+            "summary": summary,
             "open": [e for engine in engines for e in engine.blockers(Mode.HOME)[0]],
             "offline": [e for engine in engines for e in engine.blockers(Mode.AWAY)[1]],
         }

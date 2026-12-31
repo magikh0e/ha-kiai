@@ -40,7 +40,7 @@ often has only one motion sensor. Turn it on if there are two or more.
 ## Good to know
 
 - **Arming the house is all or nothing.** If a zone that follows it has something open,
-  nothing is armed and the message says where. The **anyway** buttons skip it as usual.
+  nothing is armed and the message says where. **Arm anyway** skips it as usual.
 - **Every zone has its own delays running.** Disarming one never silences an alarm in another.
 - **Alerts say where**, such as "Alarm in Lab: Lab motion". Two alarms are two notifications.
 - **Phones, sirens, lights and speakers are shared** by all zones.

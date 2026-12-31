@@ -19,6 +19,7 @@ from .hub import Hub, KiaiConfigEntry
 PLATFORMS = [
     Platform.ALARM_CONTROL_PANEL,
     Platform.BINARY_SENSOR,
+    Platform.BUTTON,
     Platform.CAMERA,
     Platform.SENSOR,
     Platform.SWITCH,

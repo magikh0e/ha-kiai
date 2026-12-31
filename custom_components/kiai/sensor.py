@@ -33,9 +33,10 @@ class LastEvent(KiaiEntity, SensorEntity):
         super().__init__(hub, "last_event", "sensor.kiai_last_event")
 
     @property
-    def native_value(self) -> str | None:
+    def native_value(self) -> str:
         """Return the latest message."""
-        return self.hub.log[0]["message"][:255] if self.hub.log else None
+        # Never unknown: the dashboard's buttons would lose their color.
+        return self.hub.log[0]["message"][:255] if self.hub.log else "Nothing yet"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

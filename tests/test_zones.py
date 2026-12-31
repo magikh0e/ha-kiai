@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import voluptuous as vol
 import yaml
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -13,7 +14,7 @@ from homeassistant.helpers.template import Template
 from pytest_homeassistant_custom_component.common import async_mock_service
 
 from custom_components.kiai import const as c
-from custom_components.kiai.codes import make_code
+from custom_components.kiai.codes import make_code, match_code
 
 from .test_integration import (
     FRONT,
@@ -367,8 +368,8 @@ async def test_dashboard_tells_the_truth(hass: HomeAssistant, calls, freezer) ->
         for card in section["cards"]
         if card["type"] == "markdown" and "kiai_ready_to_arm" in card["content"]
     ]
-    assert len(cards) == 2
-    assert cards[0] == cards[1]
+    assert len(cards) == 4
+    assert len(set(cards)) == 1
 
     def shows():
         return Template(cards[0], hass).async_render(parse_result=False)
@@ -377,12 +378,12 @@ async def test_dashboard_tells_the_truth(hass: HomeAssistant, calls, freezer) ->
     entry = await zoned(hass)
     assert "Everything is closed." in shows()
     await change(hass, leak, "on")
-    assert "Hazard: <b>binary_sensor.leak</b>" in shows()
+    assert "<b>binary_sensor.leak</b></font><br>Since" in shows()
     assert "Everything" not in shows()
     await change(hass, leak, "off")
 
     await do(hass, "alarm_arm_night")
-    assert "Not armed yet: <b>Lab, Shed</b>. Leave by" in shows()
+    assert "House is armed. <b>Lab, Shed</b> will be too at" in shows()
     assert "protected" not in shows()
     await forward(hass, freezer, 31)
     assert "Everything is protected." in shows()
@@ -395,6 +396,11 @@ async def test_dashboard_tells_the_truth(hass: HomeAssistant, calls, freezer) ->
     assert "Disarm Shed to stop it." in shows()
     await do(hass, "alarm_disarm", SHED)
     assert "Open: <b>binary_sensor.shed_door" in shows()
+
+    # A refusal stays on screen, with what is in the way.
+    with pytest.raises(ServiceValidationError):
+        await do(hass, "alarm_arm_night")
+    assert "Not armed (House: night). In the way: <b>shed door</b>" in shows()
 
     # A door that was skipped is not protected, even during the exit delay.
     await hass.services.async_call(
@@ -409,7 +415,10 @@ async def test_dashboard_tells_the_truth(hass: HomeAssistant, calls, freezer) ->
     await do(hass, "alarm_arm_night")
     await forward(hass, freezer, 31)
     assert "only as a test" in shows()
+    assert "House is armed" not in shows()
     await change(hass, FRONT, "on")
+    assert f"<b>{FRONT} opened</b></font>" in shows()
+    assert "This is a test" in shows()
     assert "Disarm the house by" in shows()
 
     # Names cannot add markup of their own.
@@ -417,6 +426,74 @@ async def test_dashboard_tells_the_truth(hass: HomeAssistant, calls, freezer) ->
     assert "<img" not in shows()
     assert "![y](z)" not in shows()
     assert "img src=x" in shows()
+
+
+async def test_activity_joins_zones(hass: HomeAssistant, calls) -> None:
+    text = (Path(__file__).parent.parent / "docs/dashboard.yaml").read_text("utf-8")
+    entry = await zoned(hass)
+    for zone in entry.runtime_data.zones:
+        entry.runtime_data._record(
+            "disarmed", f"{zone.name}: Disarmed by Sam", None, zone
+        )
+    entry.runtime_data._publish()
+    await hass.async_block_till_done()
+    card = next(
+        card["content"]
+        for card in yaml.safe_load(text)["views"][0]["sections"][2]["cards"]
+        if card["type"] == "markdown"
+    )
+    assert "| House, Lab, Shed: Disarmed by Sam |" in Template(card, hass).async_render(
+        parse_result=False
+    )
+
+
+async def test_arm_anyway(hass: HomeAssistant, calls, freezer) -> None:
+    button = "button.kiai_arm_anyway"
+    entry = await zoned(hass)
+
+    async def press() -> None:
+        await hass.services.async_call(
+            "button", "press", {"entity_id": button}, blocking=True
+        )
+
+    async def refused(service: str, panel: str = PANEL) -> str:
+        with pytest.raises(ServiceValidationError):
+            await do(hass, service, panel)
+        await hass.async_block_till_done()
+        return hass.states.get(button).attributes["summary"]
+
+    assert state(hass, button) == "unavailable"
+    ready = "binary_sensor.kiai_ready_to_arm"
+    assert hass.states.get(ready).attributes["summary"] == "Every mode"
+
+    await change(hass, FRONT, "on")
+    # You can leave through an open front door, so only two modes are blocked.
+    assert hass.states.get(ready).attributes["summary"] == "Away, vacation"
+    assert await refused("alarm_arm_night") == "House: night, without front"
+    await press()
+    await hass.async_block_till_done()
+    assert state(hass, PANEL) == "armed_night"
+    assert state(hass, button) == "unavailable"
+    await do(hass, "alarm_disarm")
+    with pytest.raises(ServiceValidationError):
+        await entry.runtime_data.async_arm_anyway(None, None)
+
+    # Closing the door withdraws the offer, and so does waiting.
+    await refused("alarm_arm_home")
+    await change(hass, FRONT, "off")
+    assert state(hass, button) == "unavailable"
+    await change(hass, FRONT, "on")
+    await refused("alarm_arm_home")
+    await forward(hass, freezer, 121)
+    assert state(hass, button) == "unavailable"
+
+    # It works for a zone too.
+    await do(hass, "alarm_disarm", SHED)
+    await change(hass, SHED_DOOR, "on")
+    assert (await refused("alarm_arm_home", SHED)).startswith("Shed: home, without")
+    await press()
+    assert state(hass, SHED) == "armed_home"
+    assert state(hass, PANEL) == "disarmed"
 
 
 async def test_privacy_is_per_zone(hass: HomeAssistant, calls, freezer) -> None:
@@ -467,10 +544,11 @@ async def test_zone_screens(hass: HomeAssistant, calls) -> None:
         assert bad["errors"] == error
     done = await screen("add_zone", {"name": "Lab", "areas": [lab.id], **follow})
     assert (done["type"], done["step_id"]) == (FlowResultType.MENU, "zones")
-    # The menu stays open, and closing it changes nothing.
-    await flow.async_configure(done["flow_id"], {"next_step_id": "init"})
-    closed = await flow.async_configure(done["flow_id"], {"next_step_id": "done"})
-    assert closed["type"] is FlowResultType.CREATE_ENTRY
+    # The menu stays open and says once that it was saved.
+    assert "Saved" in done["description_placeholders"]["saved"]
+    back = await flow.async_configure(done["flow_id"], {"next_step_id": "init"})
+    assert back["description_placeholders"]["saved"] == ""
+    assert back["description_placeholders"]["zones"] == "1"
     assert [z["name"] for z in entry.options[c.CONF_ZONES]] == ["Lab"]
     assert state(hass, LAB) == "disarmed"
     bad = await screen("add_zone", {"name": "Shed", "areas": [lab.id], **follow})
@@ -484,6 +562,23 @@ async def test_zone_screens(hass: HomeAssistant, calls) -> None:
     assert (await screen("add_code", pin))["errors"] == {"base": "need_full_pin"}
     await screen("add_code", {"name": "Owner", "pin": "1111"})
     assert (await screen("add_code", pin))["type"] is FlowResultType.MENU
+    # Nothing is ticked beforehand, and removing nothing is an error.
+    for step, key in (("remove_code", "names"), ("remove_zone", "zones")):
+        form = await screen(step)
+        field = next(k for k in form["data_schema"].schema if k == key)
+        assert isinstance(field, vol.Optional)
+        assert not field.description
+        assert (await screen(step, {}))["errors"] == {key: "pick_one"}
+
+    bad = await screen("change_code", {"name": "Helper", "pin": "1111"})
+    assert bad["errors"] == {"pin": "pin_in_use"}
+    await screen("change_code", {"name": "Helper", "pin": "3333"})
+    codes = entry.options[c.CONF_CODES]
+    assert [x["name"] for x in codes] == ["Owner", "Helper"]
+    assert codes[1]["zones"] == ["lab"]
+    assert match_code(codes, "3333") == "Helper"
+    assert match_code(codes, "2222") is None
+
     bad = await screen("remove_code", {"names": ["Owner"]})
     assert bad["errors"] == {"base": "keep_full_pin"}
 
@@ -492,5 +587,5 @@ async def test_zone_screens(hass: HomeAssistant, calls) -> None:
     # A PIN for a zone that is gone must not start working everywhere.
     await do(hass, "alarm_arm_home")
     with pytest.raises(ServiceValidationError):
-        await do(hass, "alarm_disarm", code="2222")
+        await do(hass, "alarm_disarm", code="3333")
     await do(hass, "alarm_disarm", code="1111")

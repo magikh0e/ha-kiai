@@ -8,13 +8,16 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector as sel
 from homeassistant.util import slugify
@@ -29,6 +32,7 @@ MOTION_CLASSES = {"motion", "occupancy", "presence", "moving"}
 DOOR_CLASSES = {"door", "garage_door"}
 SHELL_CLASSES = {"window", "opening"}
 MIN_PIN = 4
+PIN_FIELD = sel.TextSelector(sel.TextSelectorConfig(type=sel.TextSelectorType.PASSWORD))
 
 
 def _entities(*domains: str, multiple: bool = True) -> sel.EntitySelector:
@@ -99,13 +103,34 @@ def suggest_sensors(hass: HomeAssistant) -> dict[str, list[str]]:
     return found
 
 
-def _pick(options: list[tuple[str, str]], *, multiple: bool = False) -> Any:
+def _readable(service: str) -> str:
+    return service.removeprefix("mobile_app_").replace("_", " ").capitalize()
+
+
+def _dashboards(hass: HomeAssistant) -> list[tuple[str, str]]:
+    """Return the path and title of every dashboard."""
+    data = hass.data.get(LOVELACE_DATA)
+    return [
+        (f"/{path}", (board.config or {}).get("title") or path)
+        for path, board in (data.dashboards if data else {}).items()
+        if path
+    ]
+
+
+def _pick(
+    options: list[tuple[str, str]], *, multiple: bool = False, custom: bool = False
+) -> Any:
     return sel.SelectSelector(
         sel.SelectSelectorConfig(
             options=[sel.SelectOptionDict(value=v, label=n) for v, n in options],
             multiple=multiple,
+            custom_value=custom,
         )
     )
+
+
+def _valid_pin(pin: str) -> bool:
+    return pin.isascii() and pin.isdigit() and len(pin) >= MIN_PIN
 
 
 def _new_id(name: str, zones: list[dict[str, Any]], codes: list[Any]) -> str:
@@ -179,6 +204,7 @@ class KiaiOptionsFlow(OptionsFlow):
     """Options, split into small screens. Each one saves and returns to its menu."""
 
     _zone: dict[str, Any] | None = None  # the zone being edited
+    _saved = False  # whether to say so on the next menu
 
     @property
     def _current(self) -> dict[str, Any]:
@@ -189,12 +215,18 @@ class KiaiOptionsFlow(OptionsFlow):
         if entries.async_update_entry(entry, options={**entry.options, **changes}):
             entries.async_schedule_reload(entry.entry_id)
         self._zone = None
+        self._saved = True
         menus = {
             "init": self.async_step_init,
             "zones": self.async_step_zones,
             "codes": self.async_step_codes,
         }
         return await menus[menu]()
+
+    def _note(self) -> dict[str, str]:
+        """Return the confirmation to show above a menu, once."""
+        saved, self._saved = self._saved, False
+        return {"saved": "**Saved.** " if saved else ""}
 
     async def _form(
         self,
@@ -229,8 +261,31 @@ class KiaiOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show the menu."""
+        now = self._current
+        hub = getattr(self.config_entry, "runtime_data", None)
+
+        def count(*keys: str) -> str:
+            return str(sum(len(now[key]) for key in keys))
+
         return self.async_show_menu(
             step_id="init",
+            description_placeholders={
+                **self._note(),
+                "sensors": count(*c.CONF_ROLES.values()),
+                "zones": count(c.CONF_ZONES),
+                "codes": count(c.CONF_CODES),
+                "exit": f"{now[c.CONF_EXIT_DELAY]:g}",
+                "entry": f"{now[c.CONF_ENTRY_DELAY[Mode.AWAY]]:g}",
+                "phones": count(c.CONF_NOTIFY),
+                "speakers": count(c.CONF_SPEAKERS, c.CONF_SATELLITES),
+                "lights": count(c.CONF_LIGHTS),
+                "sirens": count(c.CONF_SIRENS),
+                "cameras": count(c.CONF_CAMERAS),
+                "persons": count(c.CONF_PERSONS),
+                "offline": f"{now[c.CONF_OFFLINE_MINUTES]:g}",
+                "battery": f"{now[c.CONF_LOW_BATTERY]:g}",
+                "test_mode": "On" if hub is None or hub.test_mode else "Off",
+            },
             menu_options=[
                 "sensors",
                 "zones",
@@ -240,15 +295,38 @@ class KiaiOptionsFlow(OptionsFlow):
                 "cameras",
                 "presence",
                 "health",
-                "done",
+                "test_mode",
             ],
         )
 
-    async def async_step_done(
+    async def async_step_test_mode(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Close. Everything has been saved already."""
-        return self.async_create_entry(data=dict(self.config_entry.options))
+        """Switch test mode. The switch itself cannot ask for a PIN."""
+        errors: dict[str, str] = {}
+        if self.config_entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+        hub = self.config_entry.runtime_data
+        if user_input is not None:
+            on = user_input["enabled"]
+            if on == hub.test_mode:
+                return await self.async_step_init()
+            try:
+                await hub.async_change_test_mode(on, user_input.get("pin"), "settings")
+            except ServiceValidationError as err:
+                errors["base"] = err.translation_key or "unknown"
+            else:
+                self._saved = True
+                return await self.async_step_init()
+        fields: dict[Any, Any] = {vol.Required("enabled"): sel.BooleanSelector()}
+        if self._current[c.CONF_CODES] and not hub.test_mode:
+            fields[vol.Optional("pin")] = PIN_FIELD
+        shown = {"enabled": (user_input or {}).get("enabled", hub.test_mode)}
+        return self.async_show_form(
+            step_id="test_mode",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), shown),
+            errors=errors,
+        )
 
     async def async_step_zones(
         self, user_input: dict[str, Any] | None = None
@@ -257,7 +335,11 @@ class KiaiOptionsFlow(OptionsFlow):
         menu = ["add_zone"]
         if self._current[c.CONF_ZONES]:
             menu += ["edit_zone", "remove_zone"]
-        return self.async_show_menu(step_id="zones", menu_options=[*menu, "init"])
+        return self.async_show_menu(
+            step_id="zones",
+            menu_options=[*menu, "init"],
+            description_placeholders=self._note(),
+        )
 
     async def async_step_codes(
         self, user_input: dict[str, Any] | None = None
@@ -265,8 +347,12 @@ class KiaiOptionsFlow(OptionsFlow):
         """Show the PIN menu."""
         menu = ["add_code"]
         if self._current[c.CONF_CODES]:
-            menu.append("remove_code")
-        return self.async_show_menu(step_id="codes", menu_options=[*menu, "init"])
+            menu += ["change_code", "remove_code"]
+        return self.async_show_menu(
+            step_id="codes",
+            menu_options=[*menu, "init"],
+            description_placeholders=self._note(),
+        )
 
     async def async_step_sensors(
         self, user_input: dict[str, Any] | None = None
@@ -325,6 +411,11 @@ class KiaiOptionsFlow(OptionsFlow):
             if name.startswith("mobile_app_")
         }
         phones |= set(self._current[c.CONF_NOTIFY])
+        names = {
+            f"mobile_app_{slugify(name)}": name
+            for entry in self.hass.config_entries.async_entries("mobile_app")
+            if (name := entry.data.get("device_name"))
+        }
         errors = {}
         if user_input and (path := user_input.get(c.CONF_DASHBOARD)):
             # A path on this Home Assistant, never another site.
@@ -334,10 +425,14 @@ class KiaiOptionsFlow(OptionsFlow):
         return await self._form(
             "responses",
             {
-                c.CONF_NOTIFY: sel.SelectSelector(
-                    sel.SelectSelectorConfig(options=sorted(phones), multiple=True)
+                c.CONF_NOTIFY: _pick(
+                    [
+                        (phone, names.get(phone) or _readable(phone))
+                        for phone in sorted(phones)
+                    ],
+                    multiple=True,
                 ),
-                c.CONF_DASHBOARD: sel.TextSelector(),
+                c.CONF_DASHBOARD: _pick(_dashboards(self.hass), custom=True),
                 c.CONF_TTS: _entities("tts", multiple=False),
                 c.CONF_SPEAKERS: _entities("media_player"),
                 c.CONF_SATELLITES: _entities("assist_satellite"),
@@ -387,7 +482,8 @@ class KiaiOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Start a new zone."""
-        return await self.async_step_zone()
+        self._zone = None
+        return await self._zone_form("add_zone", user_input)
 
     async def async_step_edit_zone(
         self, user_input: dict[str, Any] | None = None
@@ -420,6 +516,12 @@ class KiaiOptionsFlow(OptionsFlow):
 
     async def async_step_zone(
         self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the chosen zone."""
+        return await self._zone_form("zone", user_input)
+
+    async def _zone_form(
+        self, step: str, user_input: dict[str, Any] | None
     ) -> ConfigFlowResult:
         """Name a zone, give it areas, and say how it follows the house."""
         errors: dict[str, str] = {}
@@ -460,7 +562,7 @@ class KiaiOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(
-            step_id="zone",
+            step_id=step,
             data_schema=self.add_suggested_values_to_schema(
                 schema, user_input or {**c.ZONE_DEFAULTS, **(self._zone or {})}
             ),
@@ -472,7 +574,10 @@ class KiaiOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         """Hand a zone's sensors back to the house."""
         zones = self._current[c.CONF_ZONES]
-        if user_input is not None:
+        errors = {}
+        if user_input is not None and not user_input.get("zones"):
+            errors["zones"] = "pick_one"
+        elif user_input is not None:
             gone = set(user_input["zones"])
             left = [z for z in zones if z["id"] not in gone]
             return await self._save({c.CONF_ZONES: left}, "zones")
@@ -480,8 +585,10 @@ class KiaiOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="remove_zone",
             data_schema=vol.Schema(
-                {vol.Required("zones"): _pick(options, multiple=True)}
+                # Optional, because a required list opens with its first item ticked.
+                {vol.Optional("zones"): _pick(options, multiple=True)}
             ),
+            errors=errors,
         )
 
     async def async_step_add_code(
@@ -493,7 +600,7 @@ class KiaiOptionsFlow(OptionsFlow):
         if user_input is not None:
             name, pin = user_input["name"].strip(), user_input["pin"]
             limits = user_input.get("zones", [])
-            if not (pin.isascii() and pin.isdigit() and len(pin) >= MIN_PIN):
+            if not _valid_pin(pin):
                 errors["pin"] = "bad_pin"
             elif not name or any(code["name"] == name for code in codes):
                 errors["name"] = "bad_name"
@@ -509,9 +616,7 @@ class KiaiOptionsFlow(OptionsFlow):
                 return await self._save({c.CONF_CODES: [*codes, code]}, "codes")
         fields: dict[Any, Any] = {
             vol.Required("name"): sel.TextSelector(),
-            vol.Required("pin"): sel.TextSelector(
-                sel.TextSelectorConfig(type=sel.TextSelectorType.PASSWORD)
-            ),
+            vol.Required("pin"): PIN_FIELD,
         }
         if zones := self._current[c.CONF_ZONES]:
             fields[vol.Optional("zones")] = _pick(
@@ -526,13 +631,48 @@ class KiaiOptionsFlow(OptionsFlow):
             errors=errors,
         )
 
+    async def async_step_change_code(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Give someone a new PIN."""
+        errors: dict[str, str] = {}
+        codes = self._current[c.CONF_CODES]
+        if user_input is not None:
+            name, pin = user_input["name"], user_input["pin"]
+            others = [code for code in codes if code["name"] != name]
+            if not _valid_pin(pin):
+                errors["pin"] = "bad_pin"
+            elif await self.hass.async_add_executor_job(match_code, others, pin):
+                errors["pin"] = "pin_in_use"
+            else:
+                limits = next(x for x in codes if x["name"] == name).get("zones", [])
+                new = await self.hass.async_add_executor_job(
+                    make_code, name, pin, limits
+                )
+                codes = [new if code["name"] == name else code for code in codes]
+                return await self._save({c.CONF_CODES: codes}, "codes")
+        schema = vol.Schema(
+            {
+                vol.Required("name"): _pick([(x["name"], x["name"]) for x in codes]),
+                vol.Required("pin"): PIN_FIELD,
+            }
+        )
+        typed = {"name": user_input["name"]} if user_input else {}
+        return self.async_show_form(
+            step_id="change_code",
+            data_schema=self.add_suggested_values_to_schema(schema, typed),
+            errors=errors,
+        )
+
     async def async_step_remove_code(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Remove PINs."""
         errors: dict[str, str] = {}
         codes = self._current[c.CONF_CODES]
-        if user_input is not None:
+        if user_input is not None and not user_input.get("names"):
+            errors["names"] = "pick_one"
+        elif user_input is not None:
             gone = set(user_input["names"])
             left = [x for x in codes if x["name"] not in gone]
             if left and all(x.get("zones") for x in left):
@@ -543,7 +683,7 @@ class KiaiOptionsFlow(OptionsFlow):
             step_id="remove_code",
             data_schema=vol.Schema(
                 {
-                    vol.Required("names"): sel.SelectSelector(
+                    vol.Optional("names"): sel.SelectSelector(
                         sel.SelectSelectorConfig(
                             options=[x["name"] for x in codes], multiple=True
                         )

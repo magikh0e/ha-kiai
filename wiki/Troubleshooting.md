@@ -2,7 +2,7 @@
 
 ## It won't arm
 
-The error says what is open or offline. Close it, or arm anyway with `force: true`. If a
+The error says what is open or offline. Close it, or tap **Arm anyway**. If a
 sensor shows as open when it's shut, look at that sensor in Home Assistant first.
 
 With [zones](Zones.md), arming the house also checks the zones that follow it. The error

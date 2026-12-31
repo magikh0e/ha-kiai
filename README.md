@@ -106,7 +106,7 @@ sirens or cameras are used.
    everything has to be disarmed.
 
 Once you have PINs, turning test mode back on takes one that works in every zone. The switch
-can't ask for it, so use the `kiai.set_test_mode` action.
+can't ask for it, so do it in Kiaʻi's settings under **Test mode**.
 
 ## Entities and actions
 
@@ -114,6 +114,8 @@ can't ask for it, so use the `kiai.set_test_mode` action.
   while a delay is running.
 - `alarm_control_panel.kiai_<zone>`: one for each zone, with the same attributes.
 - `binary_sensor.kiai_ready_to_arm`, `_problem`, `_hazard`
+- `button.kiai_arm_anyway`: there for two minutes after arming was refused, and arms without
+  the sensors that were in the way. Attributes `request`, `skipping` and `summary`.
 - `sensor.kiai_countdown`: when the exit or entry delay runs out
 - `sensor.kiai_last_event`: the last 20 events in `history`
 - `switch.kiai_test_mode`

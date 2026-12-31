@@ -6,12 +6,13 @@
 |---|---|
 | `alarm_control_panel.kiai` | State, plus `mode`, `triggered_by`, `not_protected`, `test_mode`, and `until` during a delay |
 | `alarm_control_panel.kiai_<zone>` | The same, for one [zone](Zones.md) |
-| `binary_sensor.kiai_ready_to_arm` | On when nothing is in the way. Lists `open` and `offline` |
+| `binary_sensor.kiai_ready_to_arm` | On when nothing is in the way. Lists `open`, `offline` and the `modes` that can be armed |
+| `button.kiai_arm_anyway` | There for two minutes after arming was refused. Arms without what was in the way |
 | `binary_sensor.kiai_problem` | On when a device is offline or low on battery |
 | `binary_sensor.kiai_hazard` | On while a leak, smoke or gas sensor is on |
 | `sensor.kiai_countdown` | When the exit or entry delay runs out |
 | `sensor.kiai_last_event` | The last 20 events in `history` |
-| `switch.kiai_test_mode` | Can only be changed while everything is disarmed. With PINs, turn it on with `kiai.set_test_mode` |
+| `switch.kiai_test_mode` | Can only be changed while everything is disarmed. With PINs, turn it on in Kiaʻi's settings or with `kiai.set_test_mode` |
 | `camera.kiai_live_view` | `source`, `sensor` and `since` |
 
 ## Actions

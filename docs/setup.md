@@ -98,9 +98,10 @@ Home Assistant deletes old history, after 10 days unless you changed that.
 2. Open it, choose **Edit**, then **Raw configuration editor** from the menu.
 3. Paste the file and change the zone, door, gate, motion, hazard and camera entities to yours.
 
-**Home anyway**, **Night anyway** and similar buttons appear when something is open or
-offline, and skip it. They and the zones' **Arm** buttons can't ask for a PIN, so they don't
-work if you turned on **Ask for a PIN to arm**. **Disarm** can ask for one.
+If something is open or offline when you arm, **Arm anyway** appears for two minutes and
+says what it will skip. A PIN you entered for the refused request still counts. The zones'
+**Arm** buttons can't ask for a PIN, so they don't work if you turned on **Ask for a PIN to
+arm**. **Disarm** can ask for one.
 
 ## Staying online
 

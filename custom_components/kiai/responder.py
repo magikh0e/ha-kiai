@@ -173,7 +173,7 @@ class Responder:
     @callback
     def lockout(self) -> None:
         """Warn about repeated wrong codes."""
-        title, message = "Wrong alarm codes", "Too many wrong codes were entered."
+        title, message = "Wrong PINs", "Too many wrong PINs were entered."
         if self.hub.test_mode:
             self._pretend(title, message, "lockout")
             return

@@ -32,7 +32,7 @@
     "step": {
       "init": {
         "title": "Kiaʻi",
-        "description": "Each screen saves by itself.",
+        "description": "{saved}Each screen is saved when you submit it. Close a screen to leave it unchanged.",
         "menu_options": {
           "sensors": "Sensors",
           "zones": "Zones",
@@ -42,11 +42,23 @@
           "cameras": "Cameras and privacy",
           "presence": "When everyone leaves",
           "health": "Device health",
-          "done": "Close"
+          "test_mode": "Test mode"
+        },
+        "menu_option_descriptions": {
+          "sensors": "{sensors} chosen",
+          "zones": "{zones} besides the house",
+          "codes": "{codes} set",
+          "timing": "{exit} seconds to leave, {entry} to disarm in away mode",
+          "responses": "Phones: {phones}. Speakers: {speakers}. Lights: {lights}. Sirens: {sirens}.",
+          "cameras": "{cameras} chosen",
+          "presence": "{persons} people followed",
+          "health": "Warn after {offline} minutes offline, or at {battery}% battery",
+          "test_mode": "{test_mode}"
         }
       },
       "zones": {
         "title": "Zones",
+        "description": "{saved}Parts of the property with their own alarm panel.",
         "menu_options": {
           "add_zone": "Add a zone",
           "edit_zone": "Change a zone",
@@ -56,8 +68,10 @@
       },
       "codes": {
         "title": "PINs",
+        "description": "{saved}Who can disarm.",
         "menu_options": {
           "add_code": "Add a PIN",
+          "change_code": "Change a PIN",
           "remove_code": "Remove PINs",
           "init": "Back"
         }
@@ -95,7 +109,9 @@
         },
         "data_description": {
           "confirm_motion": "The first interior sensor sends an alert. The alarm sounds when a different one also trips. If you only have one interior sensor, turn this off or movement alone will never sound the alarm.",
-          "trigger_time": "Afterwards the alarm arms itself again."
+          "trigger_time": "Afterwards the alarm arms itself again.",
+          "confirm_window": "How soon the second sensor has to trip after the first.",
+          "code_to_arm": "Only matters once there are PINs. Dashboard buttons such as \"Arm Lab\" then stop working, because they cannot ask for one."
         }
       },
       "cameras": {
@@ -129,7 +145,7 @@
           "siren_delay": "Sirens start after"
         },
         "data_description": {
-          "dashboard": "The part of its address after your Home Assistant address, such as /kiai-security. Leave empty to just open the app.",
+          "dashboard": "Pick one, or type the part of its address after your Home Assistant address, such as /kiai-security. Leave empty to just open the app.",
           "tts_entity": "Needed for speakers.",
           "sirens": "Siren entities, or a switch that powers one."
         }
@@ -159,8 +175,7 @@
         }
       },
       "zone": {
-        "title": "Zone",
-        "description": "A zone is a part of the property with its own alarm panel, such as a lab. It takes over every sensor in its areas. Everything else belongs to the house.",
+        "title": "Change this zone",
         "data": {
           "name": "Name",
           "areas": "Areas",
@@ -173,7 +188,7 @@
         },
         "data_description": {
           "areas": "Each area can be in one zone. Put your sensors in areas first.",
-          "when_home": "This is what the zone does. \"Everything\" includes its motion sensors.",
+          "when_home": "What the zone does then. Each of these four can be different.",
           "confirm_motion": "Leave this off if the zone only has one motion sensor, or movement alone will never sound the alarm."
         }
       },
@@ -193,6 +208,7 @@
           "zones": "Only works in"
         },
         "data_description": {
+          "pin": "At least 4 digits. Six or more are much harder to guess.",
           "zones": "Leave empty for a PIN that works everywhere."
         }
       },
@@ -201,6 +217,47 @@
         "description": "If you remove every PIN, anyone with access to Home Assistant can disarm.",
         "data": {
           "names": "Whose PINs to remove"
+        }
+      },
+      "add_zone": {
+        "title": "Add a zone",
+        "description": "A zone is a part of the property with its own alarm panel, such as a lab. It takes over every sensor in its areas. Everything else belongs to the house.",
+        "data": {
+          "name": "Name",
+          "areas": "Areas",
+          "when_home": "When I arm the house for home",
+          "when_night": "When I arm the house for the night",
+          "when_away": "When I arm the house for away",
+          "when_vacation": "When I arm the house for vacation",
+          "when_disarmed": "When I disarm the house",
+          "confirm_motion": "Confirm movement with a second sensor"
+        },
+        "data_description": {
+          "areas": "Each area can be in one zone. Put your sensors in areas first.",
+          "when_home": "What the zone does then. Each of these four can be different.",
+          "confirm_motion": "Leave this off if the zone only has one motion sensor, or movement alone will never sound the alarm."
+        }
+      },
+      "change_code": {
+        "title": "Change a PIN",
+        "description": "The old PIN stops working at once.",
+        "data": {
+          "name": "Whose PIN",
+          "pin": "New PIN"
+        },
+        "data_description": {
+          "pin": "At least 4 digits. Six or more are much harder to guess."
+        }
+      },
+      "test_mode": {
+        "title": "Test mode",
+        "description": "While it is on, phones get alerts marked TEST and nothing sounds or flashes.",
+        "data": {
+          "enabled": "Test mode",
+          "pin": "PIN"
+        },
+        "data_description": {
+          "pin": "Turning test mode on silences the alarm, so it takes a PIN that works everywhere."
         }
       }
     },
@@ -214,7 +271,18 @@
       "area_taken": "One of those areas is already in another zone.",
       "no_sensors_there": "None of your alarm sensors are in those areas.",
       "need_full_pin": "First add a PIN that works everywhere, so someone can always disarm the whole property.",
-      "keep_full_pin": "Keep at least one PIN that works everywhere, or remove them all."
+      "keep_full_pin": "Keep at least one PIN that works everywhere, or remove them all.",
+      "pick_one": "Pick at least one.",
+      "wrong_code": "Wrong PIN.",
+      "missing_code": "Enter your PIN.",
+      "test_mode_code": "Enter your PIN.",
+      "locked_out": "Too many wrong PINs. Wait a minute and try again.",
+      "disarm_first": "Disarm everything first.",
+      "no_outputs": "Nothing would alert you yet. Add a phone, light or siren first, under Alerts, voice, lights and sirens.",
+      "wrong_zone": "This PIN does not work everywhere."
+    },
+    "abort": {
+      "not_loaded": "Kiaʻi is not running."
     }
   },
   "selector": {
@@ -250,10 +318,10 @@
     "follow": {
       "options": {
         "stay": "Leave the zone as it is",
-        "home": "Arm doors and windows (home)",
-        "night": "Arm doors and windows (night)",
-        "away": "Arm everything (away)",
-        "vacation": "Arm everything (vacation)"
+        "home": "Watch doors and windows (home)",
+        "night": "Watch doors and windows (night)",
+        "away": "Watch everything, also movement (away)",
+        "vacation": "Watch everything, also movement (vacation)"
       }
     },
     "when_disarmed": {
@@ -276,7 +344,11 @@
         "name": "Problem"
       },
       "hazard": {
-        "name": "Hazard"
+        "name": "Hazard",
+        "state": {
+          "on": "Detected",
+          "off": "None"
+        }
       }
     },
     "camera": {
@@ -295,6 +367,11 @@
     "switch": {
       "test_mode": {
         "name": "Test mode"
+      }
+    },
+    "button": {
+      "arm_anyway": {
+        "name": "Arm anyway"
       }
     }
   },
@@ -348,13 +425,13 @@
   },
   "exceptions": {
     "not_ready": {
-      "message": "Not armed. {details} Fix that, or arm anyway to skip it."
+      "message": "Not armed. {details} Fix that, or tap Arm anyway to skip it."
     },
     "alarm_active": {
       "message": "Disarm the alarm first."
     },
     "wrong_code": {
-      "message": "Wrong or missing PIN."
+      "message": "Wrong PIN."
     },
     "locked_out": {
       "message": "Too many wrong PINs. Wait a minute and try again."
@@ -366,7 +443,7 @@
       "message": "Nothing would alert you yet. Add a phone, light or siren first, in the Kiaʻi options under Alerts, voice, lights and sirens."
     },
     "test_mode_code": {
-      "message": "Turning on test mode takes a PIN. Use the action Kiaʻi: Set test mode, under Settings > Developer tools > Actions."
+      "message": "Turning on test mode takes a PIN. Do it in the Kiaʻi settings, under Test mode."
     },
     "not_loaded": {
       "message": "Kiaʻi is not running."
@@ -376,6 +453,12 @@
     },
     "not_a_panel": {
       "message": "Pick one of the Kiaʻi alarm panels."
+    },
+    "missing_code": {
+      "message": "Enter your PIN first, then try again."
+    },
+    "nothing_refused": {
+      "message": "There is nothing to arm anyway. Try arming first."
     }
   }
 }

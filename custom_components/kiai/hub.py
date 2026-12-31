@@ -61,6 +61,10 @@ LOG_SIZE = 50
 CAPTURE_ON = frozenset({Kind.PENDING, Kind.TRIGGERED, Kind.UNCONFIRMED, Kind.ACTIVITY})
 CAPTURE_GAP = 20  # seconds between capture bursts while an alarm is sounding
 MOVEMENT_GAP = 60  # seconds between alerts about the same unconfirmed sensor
+REFUSAL_TIME = 120  # seconds that "Arm anyway" is offered after a refusal
+SETTLED = frozenset(
+    {Kind.ARMING, Kind.ARMED, Kind.DISARMED, Kind.PENDING, Kind.TRIGGERED}
+)
 MARKUP = re.compile(r"[\[\]<>|`\r\n]+")
 
 type KiaiConfigEntry = ConfigEntry[Hub]
@@ -110,6 +114,17 @@ class Zone:
         return None if value == c.STAY else Mode(value)
 
 
+@dataclass(frozen=True, slots=True)
+class Refusal:
+    """A request to arm that open or offline sensors stood in the way of."""
+
+    zone: Zone
+    mode: Mode
+    plan: tuple[tuple[Zone, Mode], ...]
+    owner: str | None  # whose PIN was entered with it
+    source: str | None  # the user who asked
+
+
 class Hub:
     """Owns the engines, their timer, and everything that reacts to them."""
 
@@ -143,6 +158,8 @@ class Hub:
         self._due = 0.0
         self._presence_timer: CALLBACK_TYPE | None = None
         self._warned: set[str] = set()
+        self._refusal: Refusal | None = None
+        self._refusal_timer: CALLBACK_TYPE | None = None
         self._last_capture = 0.0
 
     # ---- setup -----------------------------------------------------------
@@ -393,6 +410,7 @@ class Hub:
         self._unsubs.clear()
         self._cancel_timer()
         self._cancel_presence()
+        self._forget_refusal()
         await self.responder.async_shutdown()
         await self._store.async_save(self._dump())
 
@@ -502,13 +520,15 @@ class Hub:
             raise ServiceValidationError(
                 translation_domain=c.DOMAIN, translation_key="locked_out"
             )
-        owner = None
-        if code:
-            owner = await self.hass.async_add_executor_job(match_code, codes, code)
+        if not code:
+            # A missing entry, not a guess.
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN, translation_key="missing_code"
+            )
+        owner = await self.hass.async_add_executor_job(match_code, codes, code)
         if owner is None:
-            # An empty code is a missing entry, not a guess.
-            if code and self._lockout.failed(source, _now()):
-                self._record("lockout", "Too many wrong codes")
+            if self._lockout.failed(source, _now()):
+                self._record("lockout", "Too many wrong PINs")
                 self.responder.lockout()
             raise ServiceValidationError(
                 translation_domain=c.DOMAIN, translation_key="wrong_code"
@@ -537,7 +557,73 @@ class Hub:
         # Moving between armed modes can lower protection, so it needs a code.
         if self.options[c.CONF_CODE_TO_ARM] or zone.engine.state is not State.DISARMED:
             owner = await self.async_check_code(code, zone, source)
-        self._arm(zone, mode, force=force, by=owner or by, owner=owner)
+        self._arm(zone, mode, force=force, by=owner or by, owner=owner, source=source)
+
+    @property
+    def refusal(self) -> Refusal | None:
+        """Return the last refused request, while something is still in its way."""
+        refusal = self._refusal
+        return refusal if refusal and self._blockers(refusal.plan) else None
+
+    def skipping(self, refusal: Refusal) -> str:
+        """Return the names of the sensors that arming anyway would skip."""
+        return self.names(
+            entity_id
+            for zone, mode in refusal.plan
+            if not zone.engine.is_set(mode)
+            for found in zone.engine.blockers(mode)
+            for entity_id in found
+        )
+
+    def ready_modes(self) -> list[Mode]:
+        """Return the modes the house can be armed in without skipping anything."""
+        return [
+            mode
+            for mode in Mode
+            if not self._blockers(
+                [(self.main, mode), *self._followers(mode, None, automatic=True)]
+            )
+        ]
+
+    async def async_arm_anyway(self, by: str | None, source: str | None) -> None:
+        """Repeat the request that was just refused, skipping what is in the way."""
+        if not (refusal := self.refusal):
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN, translation_key="nothing_refused"
+            )
+        zone, owner = refusal.zone, refusal.owner
+        needs_code = bool(self.options[c.CONF_CODES]) and (
+            self.options[c.CONF_CODE_TO_ARM] or zone.engine.state is not State.DISARMED
+        )
+        # The PIN entered with the refused request counts, but only for its user.
+        if needs_code and (
+            owner is None or source != refusal.source or not self._allowed(owner, zone)
+        ):
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN, translation_key="missing_code"
+            )
+        self._arm(zone, refusal.mode, force=True, by=owner or by, owner=owner)
+
+    @callback
+    def _refuse(self, refusal: Refusal) -> None:
+        self._forget_refusal()
+        self._refusal = refusal
+
+        @callback
+        def expire(_: datetime) -> None:
+            self._refusal_timer = None
+            self._forget_refusal()
+            self._publish()
+
+        self._refusal_timer = async_call_later(self.hass, REFUSAL_TIME, expire)
+        self._publish()
+
+    @callback
+    def _forget_refusal(self) -> None:
+        self._refusal = None
+        if self._refusal_timer:
+            self._refusal_timer()
+            self._refusal_timer = None
 
     def _followers(
         self, mode: Mode, owner: str | None, automatic: bool
@@ -572,6 +658,7 @@ class Hub:
         by: str | None,
         owner: str | None = None,
         automatic: bool = False,
+        source: str | None = None,
     ) -> None:
         plan = [(zone, mode)]
         if zone.is_main and not zone.engine.is_set(mode):
@@ -583,6 +670,8 @@ class Hub:
             )
         # Check every zone before arming any, so a refusal changes nothing.
         if not force and (details := self._blockers(plan)):
+            if not automatic:
+                self._refuse(Refusal(zone, mode, tuple(plan), owner, source))
             raise ServiceValidationError(
                 translation_domain=c.DOMAIN,
                 translation_key="not_ready",
@@ -748,6 +837,8 @@ class Hub:
             message = self._describe(zone, event)
             _LOGGER.info("%s", message)
             self._record(event.kind, message, event.entity_id, zone)
+            if event.kind in SETTLED:
+                self._forget_refusal()
             if event.kind is Kind.UNCONFIRMED and self._repeated(event.entity_id):
                 continue
             self.responder.handle(zone, event, message)

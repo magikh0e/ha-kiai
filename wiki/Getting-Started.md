@@ -32,6 +32,6 @@ nothing sounds, flashes or takes snapshots.
 1. Run the `kiai.test_output` action once for each output you use. It works in test mode.
    The siren sounds for about two seconds and lights flash red three times.
 2. Live with it for a few days. Arm it, open doors, walk around, and read the activity log.
-3. Disarm, then turn **Test mode** off. If you have PINs, turning it back on takes the
-   `kiai.set_test_mode` action and a PIN that works in every zone.
+3. Disarm, then turn **Test mode** off. If you have PINs, turning it back on takes one
+   that works in every zone. Do it in Kiaʻi's settings, under **Test mode**.
 4. Tell everyone in the house, then set it off once for real.
