@@ -545,11 +545,11 @@ views:
         {% set loud = ['triggered','hazard'] %}{% set h = state_attr('sensor.kiai_last_event','history') or [] %}
         {%- set ns = namespace(rows=[]) %}
         {%- for e in h %}{% set when = (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') %}
-        {%- set own = e.zone and e.message.startswith(e.zone ~ ': ') %}{% set what = e.message[(e.zone | length) + 2:] if own else e.message %}
+        {%- set zone = e.get('zone') %}{% set own = zone and e.message.startswith(zone ~ ': ') %}{% set what = e.message[(zone | length) + 2:] if own else e.message %}
         {%- set last = ns.rows[-1] if ns.rows else none %}
         {%- if own and last and last.zones and last.what == what and last.when == when and last.test == e.test_mode %}
-        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[e.zone] + last.zones)] %}
-        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[e.zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
+        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[zone] + last.zones)] %}
+        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
         {%- set rows = ns.rows[:6] + (ns.rows[6:] | selectattr('kind','in',loud) | list)[:2] %}
         {%- if h %}| When | What happened |
         |:--|:--|
@@ -570,11 +570,11 @@ views:
         {% set loud = ['triggered','hazard'] %}{% set h = state_attr('sensor.kiai_last_event','history') or [] %}
         {%- set ns = namespace(rows=[]) %}
         {%- for e in h %}{% set when = (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') %}
-        {%- set own = e.zone and e.message.startswith(e.zone ~ ': ') %}{% set what = e.message[(e.zone | length) + 2:] if own else e.message %}
+        {%- set zone = e.get('zone') %}{% set own = zone and e.message.startswith(zone ~ ': ') %}{% set what = e.message[(zone | length) + 2:] if own else e.message %}
         {%- set last = ns.rows[-1] if ns.rows else none %}
         {%- if own and last and last.zones and last.what == what and last.when == when and last.test == e.test_mode %}
-        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[e.zone] + last.zones)] %}
-        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[e.zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
+        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[zone] + last.zones)] %}
+        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
         {%- set rows = ns.rows[:6] + (ns.rows[6:] | selectattr('kind','in',loud) | list)[:2] %}
         {%- if h %}| When | What happened |
         |:--|:--|
@@ -846,11 +846,11 @@ views:
         {% set loud = ['triggered','hazard'] %}{% set h = state_attr('sensor.kiai_last_event','history') or [] %}
         {%- set ns = namespace(rows=[]) %}
         {%- for e in h %}{% set when = (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') %}
-        {%- set own = e.zone and e.message.startswith(e.zone ~ ': ') %}{% set what = e.message[(e.zone | length) + 2:] if own else e.message %}
+        {%- set zone = e.get('zone') %}{% set own = zone and e.message.startswith(zone ~ ': ') %}{% set what = e.message[(zone | length) + 2:] if own else e.message %}
         {%- set last = ns.rows[-1] if ns.rows else none %}
         {%- if own and last and last.zones and last.what == what and last.when == when and last.test == e.test_mode %}
-        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[e.zone] + last.zones)] %}
-        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[e.zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
+        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[zone] + last.zones)] %}
+        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
         {%- set rows = ns.rows[:6] + (ns.rows[6:] | selectattr('kind','in',loud) | list)[:2] %}
         {%- if h %}| When | What happened |
         |:--|:--|
@@ -1023,11 +1023,11 @@ views:
         {% set loud = ['triggered','hazard'] %}{% set h = state_attr('sensor.kiai_last_event','history') or [] %}
         {%- set ns = namespace(rows=[]) %}
         {%- for e in h %}{% set when = (e.time | as_datetime | as_local).strftime('%a&nbsp;%-I:%M&nbsp;%p') %}
-        {%- set own = e.zone and e.message.startswith(e.zone ~ ': ') %}{% set what = e.message[(e.zone | length) + 2:] if own else e.message %}
+        {%- set zone = e.get('zone') %}{% set own = zone and e.message.startswith(zone ~ ': ') %}{% set what = e.message[(zone | length) + 2:] if own else e.message %}
         {%- set last = ns.rows[-1] if ns.rows else none %}
         {%- if own and last and last.zones and last.what == what and last.when == when and last.test == e.test_mode %}
-        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[e.zone] + last.zones)] %}
-        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[e.zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
+        {%- set ns.rows = ns.rows[:-1] + [dict(last, zones=[zone] + last.zones)] %}
+        {%- else %}{% set ns.rows = ns.rows + [dict(when=when, what=what, zones=[zone] if own else [], kind=e.kind, test=e.test_mode)] %}{% endif %}{% endfor %}
         {%- set rows = ns.rows[:6] + (ns.rows[6:] | selectattr('kind','in',loud) | list)[:2] %}
         {%- if h %}| When | What happened |
         |:--|:--|

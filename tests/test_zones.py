@@ -372,7 +372,7 @@ async def test_dashboard_tells_the_truth(hass: HomeAssistant, calls, freezer) ->
     assert len(set(cards)) == 1
 
     def shows():
-        return Template(cards[0], hass).async_render(parse_result=False)
+        return Template(cards[0], hass).async_render(parse_result=False, strict=True)
 
     leak = "binary_sensor.leak"
     entry = await zoned(hass)
@@ -435,6 +435,9 @@ async def test_activity_joins_zones(hass: HomeAssistant, calls) -> None:
         entry.runtime_data._record(
             "disarmed", f"{zone.name}: Disarmed by Sam", None, zone
         )
+    # Versions before zones did not save one.
+    del entry.runtime_data.log[-1]["zone"]
+    entry.runtime_data.log.append({**entry.runtime_data.log[-1], "message": "Old"})
     entry.runtime_data._publish()
     await hass.async_block_till_done()
     card = next(
@@ -442,9 +445,10 @@ async def test_activity_joins_zones(hass: HomeAssistant, calls) -> None:
         for card in yaml.safe_load(text)["views"][0]["sections"][2]["cards"]
         if card["type"] == "markdown"
     )
-    assert "| House, Lab, Shed: Disarmed by Sam |" in Template(card, hass).async_render(
-        parse_result=False
-    )
+    # Strict, like the dashboard.
+    shown = Template(card, hass).async_render(parse_result=False, strict=True)
+    assert "| House, Lab, Shed: Disarmed by Sam |" in shown
+    assert "| Old |" in shown
 
 
 async def test_arm_anyway(hass: HomeAssistant, calls, freezer) -> None:
