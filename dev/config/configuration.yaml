@@ -10,18 +10,42 @@ input_boolean:
     name: "Sim: Front door"
   sim_back_door:
     name: "Sim: Back door"
+  sim_patio_door:
+    name: "Sim: Patio door"
   sim_bedroom_door:
     name: "Sim: Bedroom door"
   sim_kitchen_window:
     name: "Sim: Kitchen window"
+  sim_bedroom_window:
+    name: "Sim: Bedroom window"
+  sim_driveway_gate:
+    name: "Sim: Driveway gate"
+  sim_side_gate:
+    name: "Sim: Side gate"
+  sim_garage_door:
+    name: "Sim: Garage door"
+  sim_garage_side_door:
+    name: "Sim: Garage side door"
+  sim_workshop_door:
+    name: "Sim: Workshop door"
+  sim_shed_door:
+    name: "Sim: Shed door"
   sim_hallway_motion:
     name: "Sim: Hallway motion"
   sim_living_room_motion:
     name: "Sim: Living room motion"
+  sim_garage_motion:
+    name: "Sim: Garage motion"
+  sim_workshop_motion:
+    name: "Sim: Workshop motion"
   sim_water_heater_leak:
     name: "Sim: Water heater leak"
-  sim_smoke:
+  sim_laundry_leak:
+    name: "Sim: Laundry leak"
+  sim_kitchen_smoke:
     name: "Sim: Kitchen smoke"
+  sim_garage_co:
+    name: "Sim: Garage carbon monoxide"
   sim_siren:
     name: "Sim: siren"
   sim_lamp:
@@ -39,6 +63,11 @@ template:
         unique_id: demo_back_door
         device_class: door
         state: "{{ is_state('input_boolean.sim_back_door', 'on') }}"
+      - name: Patio door
+        unique_id: demo_patio_door
+        device_class: door
+        icon: "{{ 'mdi:door-sliding-open' if is_state('input_boolean.sim_patio_door', 'on') else 'mdi:door-sliding' }}"
+        state: "{{ is_state('input_boolean.sim_patio_door', 'on') }}"
       - name: Bedroom door
         unique_id: demo_bedroom_door
         device_class: door
@@ -47,6 +76,36 @@ template:
         unique_id: demo_kitchen_window
         device_class: window
         state: "{{ is_state('input_boolean.sim_kitchen_window', 'on') }}"
+      - name: Bedroom window
+        unique_id: demo_bedroom_window
+        device_class: window
+        state: "{{ is_state('input_boolean.sim_bedroom_window', 'on') }}"
+      - name: Driveway gate
+        unique_id: demo_driveway_gate
+        device_class: opening
+        icon: "{{ 'mdi:gate-open' if is_state('input_boolean.sim_driveway_gate', 'on') else 'mdi:gate' }}"
+        state: "{{ is_state('input_boolean.sim_driveway_gate', 'on') }}"
+      - name: Side gate
+        unique_id: demo_side_gate
+        device_class: opening
+        icon: "{{ 'mdi:gate-open' if is_state('input_boolean.sim_side_gate', 'on') else 'mdi:gate' }}"
+        state: "{{ is_state('input_boolean.sim_side_gate', 'on') }}"
+      - name: Garage door
+        unique_id: demo_garage_door
+        device_class: garage_door
+        state: "{{ is_state('input_boolean.sim_garage_door', 'on') }}"
+      - name: Garage side door
+        unique_id: demo_garage_side_door
+        device_class: door
+        state: "{{ is_state('input_boolean.sim_garage_side_door', 'on') }}"
+      - name: Workshop door
+        unique_id: demo_workshop_door
+        device_class: door
+        state: "{{ is_state('input_boolean.sim_workshop_door', 'on') }}"
+      - name: Shed door
+        unique_id: demo_shed_door
+        device_class: door
+        state: "{{ is_state('input_boolean.sim_shed_door', 'on') }}"
       - name: Hallway motion
         unique_id: demo_hallway_motion
         device_class: motion
@@ -55,14 +114,30 @@ template:
         unique_id: demo_living_room_motion
         device_class: motion
         state: "{{ is_state('input_boolean.sim_living_room_motion', 'on') }}"
+      - name: Garage motion
+        unique_id: demo_garage_motion
+        device_class: motion
+        state: "{{ is_state('input_boolean.sim_garage_motion', 'on') }}"
+      - name: Workshop motion
+        unique_id: demo_workshop_motion
+        device_class: motion
+        state: "{{ is_state('input_boolean.sim_workshop_motion', 'on') }}"
       - name: Water heater leak
         unique_id: demo_water_heater_leak
         device_class: moisture
         state: "{{ is_state('input_boolean.sim_water_heater_leak', 'on') }}"
+      - name: Laundry leak
+        unique_id: demo_laundry_leak
+        device_class: moisture
+        state: "{{ is_state('input_boolean.sim_laundry_leak', 'on') }}"
       - name: Kitchen smoke
-        unique_id: demo_smoke
+        unique_id: demo_kitchen_smoke
         device_class: smoke
-        state: "{{ is_state('input_boolean.sim_smoke', 'on') }}"
+        state: "{{ is_state('input_boolean.sim_kitchen_smoke', 'on') }}"
+      - name: Garage carbon monoxide
+        unique_id: demo_garage_co
+        device_class: carbon_monoxide
+        state: "{{ is_state('input_boolean.sim_garage_co', 'on') }}"
   - switch:
       - name: Hallway siren
         unique_id: demo_siren

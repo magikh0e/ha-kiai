@@ -17,16 +17,33 @@ URL = "http://127.0.0.1:8124"
 CLIENT = f"{URL}/"
 HERE = Path(__file__).parent
 SENSORS = {
-    "entry_sensors": ["binary_sensor.front_door", "binary_sensor.back_door"],
-    "perimeter_sensors": ["binary_sensor.kitchen_window"],
+    "entry_sensors": [
+        "binary_sensor.front_door",
+        "binary_sensor.back_door",
+        "binary_sensor.patio_door",
+        "binary_sensor.garage_door",
+        "binary_sensor.garage_side_door",
+        "binary_sensor.driveway_gate",
+        "binary_sensor.side_gate",
+    ],
+    "perimeter_sensors": [
+        "binary_sensor.kitchen_window",
+        "binary_sensor.bedroom_window",
+        "binary_sensor.workshop_door",
+        "binary_sensor.shed_door",
+    ],
     "interior_sensors": [
         "binary_sensor.bedroom_door",
         "binary_sensor.hallway_motion",
         "binary_sensor.living_room_motion",
+        "binary_sensor.garage_motion",
+        "binary_sensor.workshop_motion",
     ],
     "hazard_sensors": [
         "binary_sensor.water_heater_leak",
+        "binary_sensor.laundry_leak",
         "binary_sensor.kitchen_smoke",
+        "binary_sensor.garage_carbon_monoxide",
     ],
 }
 RESPONSES = {

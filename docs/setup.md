@@ -44,7 +44,7 @@ built-in cards.
 
 1. Go to **Settings → Dashboards → Add dashboard** and start from scratch.
 2. Open it, choose **Edit**, then **Raw configuration editor** from the menu.
-3. Paste the file and change the door, motion and hazard entities to yours.
+3. Paste the file and change the door, gate, motion and hazard entities to yours.
 
 **Force home** and **Force night** arm even when something is open or offline.
 

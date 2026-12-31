@@ -22,7 +22,7 @@ camera entities you already have into an alarm, set up entirely in the UI.
 
 **An alarm, in the dark theme**
 
-![The dashboard while the alarm is triggered by the kitchen window](docs/images/alarm.png)
+![The dashboard while the alarm is triggered by the shed door](docs/images/alarm.png)
 
 **The entry delay, on a phone**
 
