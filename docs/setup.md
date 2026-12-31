@@ -60,6 +60,26 @@ Choose **Add a PIN** for each person. Once there is a PIN, disarming always need
 
 **Force home** and **Force night** arm even when something is open or offline.
 
+## Staying online
+
+An alarm is only useful while it has power and can reach you. Backup power for Home
+Assistant and a second internet connection are strongly advised.
+
+- **Backup power:** put a UPS or battery backup on everything between a sensor and your
+  phone: the Home Assistant machine, Zigbee, Z-Wave or other hubs, network switches,
+  Wi-Fi access points, the router and the modem. Cameras and sirens that plug into the
+  wall need it too.
+- **Backup internet:** a second connection, such as Starlink, keeps phone alerts and
+  remote access working when the main line is down. Use a router that switches over by
+  itself, and put the Starlink equipment on backup power as well.
+- **Without internet**, sensors, sirens and lights that work locally carry on, but phone
+  alerts away from home do not arrive. Cloud speakers and voices may stop too.
+- **Without power**, Home Assistant cannot tell you it is down. An outside service that
+  watches it and alerts you when it stops answering covers that gap.
+
+Test it: unplug the main internet line, check that a `kiai.test_output` alert reaches a
+phone on mobile data, then do the same with the wall power off.
+
 ## Going live
 
 Kiaʻi starts in test mode. See [Going live](../README.md#going-live) before you turn it

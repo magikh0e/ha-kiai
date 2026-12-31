@@ -99,6 +99,8 @@ sirens or cameras are used.
 
 ## Good to know
 
+- **Use backup power and a second internet connection**, such as Starlink. Phone alerts
+  need both. See [Staying online](docs/setup.md#staying-online).
 - An open door that was skipped is protected again as soon as it closes once.
 - With one interior sensor, turn off movement confirmation. Otherwise movement alone will
   only ever alert you.
