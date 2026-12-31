@@ -1,0 +1,19 @@
+title: "[Idea] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation at home, or the thing that's awkward today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How Kiaʻi could help. A rough sketch is fine.
+  - type: input
+    id: devices
+    attributes:
+      label: Devices involved (optional)
+      placeholder: e.g. Zigbee siren, doorbell camera, gate sensor

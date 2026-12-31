@@ -1,0 +1,16 @@
+title: "[Setup] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Show us your dashboard, wall tablet or automation. **Check your screenshots first**: hide camera pictures, names, addresses and anything that shows when nobody is home.
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+    validations:
+      required: true
+  - type: textarea
+    id: learned
+    attributes:
+      label: Anything you'd do differently? (optional)

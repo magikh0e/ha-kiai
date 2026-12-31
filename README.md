@@ -74,6 +74,9 @@ The Monitor screen switches to the camera nearest whatever just tripped:
 The [setup guide](docs/setup.md) walks through each screen and has the
 [dashboard](docs/dashboard.yaml) shown above.
 
+The [wiki pages](wiki/Home.md) go further: sensor roles, automations and troubleshooting.
+Ask questions in [Discussions](https://github.com/magikh0e/ha-kiai/discussions).
+
 ## Going live
 
 Kiaʻi starts in **test mode**: alerts go to your phones marked **TEST**, as normal

@@ -1,0 +1,31 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask anything about setting up or using Kiaʻi. **Please don't post camera pictures, PINs, your address or your Home Assistant web address.**
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you did, what you expected, and what happened.
+    validations:
+      required: true
+  - type: dropdown
+    id: about
+    attributes:
+      label: What is it about?
+      multiple: true
+      options:
+        - Setup and sensors
+        - Arming and disarming
+        - Phone alerts
+        - Voice, lights or sirens
+        - Cameras and the live view
+        - Dashboard
+        - Automations
+        - Something else
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Kiaʻi 0.2.0, Home Assistant 2026.12.4
