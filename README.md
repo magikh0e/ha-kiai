@@ -14,6 +14,10 @@ camera entities you already have into an alarm, set up entirely in the UI.
 
 > **Kiaʻi alerts you, not a monitoring center.** It stops working if Home Assistant
 > loses power, and phone alerts need internet. It does not replace smoke or CO alarms.
+>
+> **Plan for outages.** Put Home Assistant, your hubs and your network gear on a backup
+> power source, such as a UPS or battery. Have a backup internet connection, such as
+> Starlink or cellular, on backup power too. See [Staying online](docs/setup.md#staying-online).
 
 ![The Kiaʻi dashboard with the alarm panel, sensors and activity log](docs/images/dashboard.png)
 
@@ -102,8 +106,6 @@ sirens or cameras are used.
 
 ## Good to know
 
-- **Use backup power and a second internet connection**, such as Starlink. Phone alerts
-  need both. See [Staying online](docs/setup.md#staying-online).
 - An open door that was skipped is protected again as soon as it closes once.
 - With one interior sensor, turn off movement confirmation. Otherwise movement alone will
   only ever alert you.

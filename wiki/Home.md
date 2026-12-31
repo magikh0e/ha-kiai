@@ -8,7 +8,12 @@ version. This is the longer guide.
 
 ![The Monitor screen after the lab door set off the alarm](../docs/images/monitor.png)
 
-> Kiaʻi alerts you, not a monitoring center, and it does not replace smoke or CO alarms.
+> **Kiaʻi alerts you, not a monitoring center.** It stops working if Home Assistant
+> loses power, and phone alerts need internet. It does not replace smoke or CO alarms.
+>
+> **Plan for outages.** Put Home Assistant, your hubs and your network gear on a backup
+> power source, such as a UPS or battery. Have a backup internet connection, such as
+> Starlink or cellular, on backup power too. See [Staying online](Staying-Online.md).
 
 **New here?** Start with [Getting Started](Getting-Started.md), and leave test mode on
 until you trust it.

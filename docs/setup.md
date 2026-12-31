@@ -69,7 +69,7 @@ Assistant and a second internet connection are strongly advised.
   phone: the Home Assistant machine, Zigbee, Z-Wave or other hubs, network switches,
   Wi-Fi access points, the router and the modem. Cameras and sirens that plug into the
   wall need it too.
-- **Backup internet:** a second connection, such as Starlink, keeps phone alerts and
+- **Backup internet:** a second connection, such as Starlink or cellular, keeps phone alerts and
   remote access working when the main line is down. Use a router that switches over by
   itself, and put the Starlink equipment on backup power as well.
 - **Without internet**, sensors, sirens and lights that work locally carry on, but phone
