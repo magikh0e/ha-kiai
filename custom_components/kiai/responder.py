@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 SCENE = "kiai_before_alarm"
+TEST_SCENE = "kiai_before_test"
+TEST_FLASHES = 3
 FLASH_GAP = 1.0
 SPEAK_EVERY = 20
 CALL_TIMEOUT = 15
@@ -70,13 +72,19 @@ class Responder:
         ]
 
     @callback
-    def _pretend(self, title: str, message: str) -> None:
+    def _pretend(
+        self, title: str, message: str, tag: str, *, push: bool = True
+    ) -> None:
+        """Report instead of acting. Phones get it too, plainly marked."""
         persistent_notification.async_create(
             self.hass,
-            f"{message}\n\nTest mode is on, so nothing was sent or sounded.",
+            f"{message}\n\nTest mode is on, so nothing was sounded or flashed.",
             title=f"Kiaʻi test: {title}",
             notification_id=f"kiai_test_{title}",
         )
+        if push:
+            # Never critical: a test must not break through silent mode.
+            self._spawn(self._push(f"TEST: {title}", message, tag=f"test_{tag}"))
 
     # ---- phones ----------------------------------------------------------
 
@@ -120,17 +128,18 @@ class Responder:
     @callback
     def notice(self, title: str, message: str) -> None:
         """Send an ordinary notification."""
+        tag = title.lower().replace(" ", "_")
         if self.hub.test_mode:
-            self._pretend(title, message)
+            self._pretend(title, message, tag)
             return
-        self._spawn(self._push(title, message, tag=title.lower().replace(" ", "_")))
+        self._spawn(self._push(title, message, tag=tag))
 
     @callback
     def lockout(self) -> None:
         """Warn about repeated wrong codes."""
         title, message = "Wrong alarm codes", "Too many wrong codes were entered."
         if self.hub.test_mode:
-            self._pretend(title, message)
+            self._pretend(title, message, "lockout")
             return
         self._spawn(self._push(title, message, tag="lockout", level="high"))
 
@@ -192,7 +201,7 @@ class Responder:
         title, tag, level = self._alert(event)
         if self.hub.test_mode:
             if tell or kind is Kind.PENDING:
-                self._pretend(title, message)
+                self._pretend(title, message, tag, push=bool(tell))
             return
         if tell:
             self._spawn(self._push(title, message, tag=tag, level=level))
@@ -298,22 +307,25 @@ class Responder:
         self._scene = await self._call(
             "scene", "create", {"scene_id": SCENE, "snapshot_entities": lights}
         )
+        while True:
+            await self._flash_once(lights)
+
+    async def _flash_once(self, lights: list[str]) -> None:
         colour = [x for x in lights if self._has_colour(x)]
         plain = [x for x in lights if x not in colour]
-        while True:
-            await asyncio.gather(
-                *(
-                    self._call("light", "turn_on", data)
-                    for data in (
-                        {"entity_id": colour, "brightness": 255, "rgb_color": RED},
-                        {"entity_id": plain},
-                    )
-                    if data["entity_id"]
+        await asyncio.gather(
+            *(
+                self._call("light", "turn_on", data)
+                for data in (
+                    {"entity_id": colour, "brightness": 255, "rgb_color": RED},
+                    {"entity_id": plain},
                 )
+                if data["entity_id"]
             )
-            await asyncio.sleep(FLASH_GAP)
-            await self._call("light", "turn_off", {"entity_id": lights})
-            await asyncio.sleep(FLASH_GAP)
+        )
+        await asyncio.sleep(FLASH_GAP)
+        await self._call("light", "turn_off", {"entity_id": lights})
+        await asyncio.sleep(FLASH_GAP)
 
     def _has_colour(self, entity_id: str) -> bool:
         state = self.hass.states.get(entity_id)
@@ -410,8 +422,14 @@ class Responder:
                 await self._siren(False)
         elif output == "lights" and (lights := self._usable(c.CONF_LIGHTS)):
             await self._call(
-                "scene", "create", {"scene_id": SCENE, "snapshot_entities": lights}
+                "scene",
+                "create",
+                {"scene_id": TEST_SCENE, "snapshot_entities": lights},
             )
-            await self._call("light", "turn_on", {"entity_id": lights})
-            await asyncio.sleep(2)
-            await self._call("scene", "turn_on", {"entity_id": f"scene.{SCENE}"})
+            try:
+                for _ in range(TEST_FLASHES):
+                    await self._flash_once(lights)
+            finally:
+                await self._call(
+                    "scene", "turn_on", {"entity_id": f"scene.{TEST_SCENE}"}
+                )

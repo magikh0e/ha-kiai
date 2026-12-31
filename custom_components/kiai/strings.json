@@ -230,7 +230,7 @@
     },
     "test_output": {
       "name": "Test an output",
-      "description": "Briefly runs one real output, even in test mode. The siren sounds for about two seconds.",
+      "description": "Briefly runs one real output, even in test mode. The siren sounds for about two seconds, and lights flash red three times.",
       "fields": {
         "output": {
           "name": "Output",

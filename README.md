@@ -45,8 +45,9 @@ camera entities you already have into an alarm, set up entirely in the UI.
 
 ## Going live
 
-Kiaʻi starts in **test mode**: it posts what it would have done as a Home Assistant
-notification, and calls no phones, speakers, lights, sirens or cameras.
+Kiaʻi starts in **test mode**: alerts go to your phones marked **TEST**, as normal
+notifications, and to Home Assistant's own notification list. No speakers, lights,
+sirens or cameras are used.
 
 1. Run each output once with the `kiai.test_output` action. It works in test mode.
 2. Arm, open doors, and walk around for a few days. Watch **Last event**.

@@ -249,7 +249,9 @@ async def test_full_break_in(hass: HomeAssistant, calls, freezer) -> None:
     assert calls["media_player.volume_set"][-1].data["volume_level"] == 0.3
 
 
-async def test_test_mode_touches_nothing(hass: HomeAssistant, calls, freezer) -> None:
+async def test_test_mode_only_sends_marked_alerts(
+    hass: HomeAssistant, calls, freezer
+) -> None:
     entry = await setup(hass, live=False, **OUTPUTS)
     await do(hass, "alarm_arm_home")
     with pytest.raises(ServiceValidationError):
@@ -257,7 +259,21 @@ async def test_test_mode_touches_nothing(hass: HomeAssistant, calls, freezer) ->
     await change(hass, WINDOW, "on")
     assert state(hass) == "triggered"
     await do(hass, "alarm_disarm")
-    assert {name for name, made in calls.items() if made} == set()
+    assert {name for name, made in calls.items() if made} == {"notify.mobile_app_phone"}
+    for push in calls["notify.mobile_app_phone"]:
+        assert push.data["title"].startswith("TEST: ")
+        assert push.data["data"].keys() == {"tag"}  # nothing critical
+
+
+async def test_light_test_is_visible_on_a_lit_lamp(hass: HomeAssistant, calls) -> None:
+    await setup(hass, live=False, **OUTPUTS)
+    with patch("custom_components.kiai.responder.FLASH_GAP", 0):
+        await hass.services.async_call(
+            c.DOMAIN, "test_output", {"output": "lights"}, blocking=True
+        )
+    assert [x.data["rgb_color"] for x in calls["light.turn_on"]] == [[255, 0, 0]] * 3
+    assert len(calls["light.turn_off"]) == 3
+    assert calls["scene.turn_on"][-1].data["entity_id"] == "scene.kiai_before_test"
 
 
 async def test_one_broken_output_does_not_stop_the_rest(
