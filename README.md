@@ -15,6 +15,21 @@ camera entities you already have into an alarm, set up entirely in the UI.
 > **Kiaʻi alerts you, not a monitoring center.** It stops working if Home Assistant
 > loses power, and phone alerts need internet. It does not replace smoke or CO alarms.
 
+![The Kiaʻi dashboard with the alarm panel, sensors and activity log](docs/images/dashboard.png)
+
+<details>
+<summary>More screenshots</summary>
+
+**An alarm, in the dark theme**
+
+![The dashboard while the alarm is triggered by the kitchen window](docs/images/alarm.png)
+
+**The entry delay, on a phone**
+
+<img src="docs/images/phone-entry-delay.png" width="300" alt="The phone view asking you to disarm after the front door opened">
+
+</details>
+
 ## What it does
 
 - **Alarm panel** with home, night, away and vacation modes, exit and entry delays, and
@@ -49,6 +64,9 @@ camera entities you already have into an alarm, set up entirely in the UI.
    suggested sensor roles. Inside doors belong under interior sensors.
 4. Open the integration's options to add phones, speakers, lights, sirens, cameras and
    PINs.
+
+The [setup guide](docs/setup.md) walks through each screen and has the
+[dashboard](docs/dashboard.yaml) shown above.
 
 ## Going live
 
@@ -93,6 +111,8 @@ Tests need Linux and Python 3.14:
 pip install -r requirements_test.txt
 pytest
 ```
+
+[dev/](dev/README.md) has a ready-made Home Assistant with demo devices.
 
 `engine.py` holds the alarm rules and imports nothing from Home Assistant.
 

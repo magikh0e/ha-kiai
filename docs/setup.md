@@ -1,0 +1,54 @@
+# Setting up Kiaʻi
+
+After you install it, go to **Settings → Devices & services → Add integration → Kiaʻi**.
+First you choose your sensors. Everything else has a default and can be changed later
+with the gear icon on the Kiaʻi page.
+
+<img src="images/options.png" width="420" alt="The Kiaʻi options menu">
+
+## Sensors
+
+Kiaʻi fills these in from what Home Assistant knows about your devices. Check each list
+before you submit. Inside doors, such as a bedroom door, belong under **Interior
+sensors**. Otherwise they can set off the alarm at night.
+
+<img src="images/sensors.png" width="420" alt="Choosing what each sensor means">
+
+## Delays and arming
+
+- **Entry delay** is how long you have to disarm after opening an entry door. Home mode
+  defaults to 0, so a door sounds the alarm at once.
+- **Confirm movement with a second sensor** cuts false alarms. Turn it off if you only
+  have one interior sensor.
+- **If something is open when arming** decides whether Kiaʻi refuses, or arms and skips
+  that sensor until it has been closed once.
+
+<img src="images/timing.png" width="420" alt="Delays and arming rules">
+
+## Alerts, voice, lights and sirens
+
+Phones are alerted at once. Voice and lights follow after 5 seconds and sirens after 15,
+unless you change that. Phones appear here once they have the Home Assistant app and
+notifications turned on. Speakers also need a text-to-speech engine.
+
+<img src="images/responses.png" width="420" alt="Choosing phones, speakers, lights and sirens">
+
+## PINs
+
+Choose **Add a PIN** for each person. Once there is a PIN, disarming always needs one.
+
+## Dashboard
+
+[dashboard.yaml](dashboard.yaml) is the dashboard in the screenshots. It uses only
+built-in cards.
+
+1. Go to **Settings → Dashboards → Add dashboard** and start from scratch.
+2. Open it, choose **Edit**, then **Raw configuration editor** from the menu.
+3. Paste the file and change the door, motion and hazard entities to yours.
+
+**Force home** and **Force night** arm even when something is open or offline.
+
+## Going live
+
+Kiaʻi starts in test mode. See [Going live](../README.md#going-live) before you turn it
+off.

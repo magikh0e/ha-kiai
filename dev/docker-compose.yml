@@ -1,0 +1,16 @@
+# A throwaway Home Assistant with made-up devices. See dev/README.md.
+name: kiai-dev
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.4
+    container_name: kiai-dev
+    ports:
+      - "127.0.0.1:8124:8123"
+    environment:
+      TZ: Pacific/Honolulu
+    volumes:
+      - data:/config
+      - ./config/configuration.yaml:/config/configuration.yaml:ro
+      - ../custom_components/kiai:/config/custom_components/kiai:ro
+volumes:
+  data:

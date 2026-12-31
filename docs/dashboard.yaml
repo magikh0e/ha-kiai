@@ -1,0 +1,203 @@
+# An example dashboard using only built-in cards.
+# Settings > Dashboards > Add dashboard, then Edit > Raw configuration editor.
+# Change the entities under "Doors and windows", "Motion" and "Hazards" to yours.
+title: Kiaʻi
+views:
+- title: Kiaʻi
+  path: home
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Alarm
+      icon: mdi:shield-home
+    - type: markdown
+      content: '**Test mode is on.** Phones get alerts marked TEST. Nothing sounds or flashes.'
+      visibility:
+      - condition: state
+        entity: switch.kiai_test_mode
+        state: 'on'
+      grid_options:
+        columns: full
+    - type: markdown
+      content: |-
+        {% set p = 'alarm_control_panel.kiai' %}{% set open = state_attr('binary_sensor.kiai_ready_to_arm','open') or [] %}{% set gone = state_attr('binary_sensor.kiai_ready_to_arm','offline') or [] %}{% set skip = state_attr(p,'not_protected') or [] %}{% set t = state_attr(p,'triggered_by') %}
+        {%- if is_state(p,'triggered') %}**Alarm: {{ state_attr(t,'friendly_name') if t else 'panic button' }}**
+        {% elif is_state(p,'pending') %}**{{ state_attr(t,'friendly_name') }} opened. Disarm now.**
+        {% elif is_state(p,'disarmed') %}{% if open %}Open: **{{ open | map('state_attr','friendly_name') | join(', ') }}**
+        {% else %}All doors closed.
+        {% endif %}{% elif skip %}Not protected: **{{ skip | map('state_attr','friendly_name') | join(', ') }}**
+        {% else %}Everything is protected.
+        {% endif %}{% if gone %}
+        Offline: **{{ gone | map('state_attr','friendly_name') | join(', ') }}**
+        {% endif %}
+      grid_options:
+        columns: full
+    - type: alarm-panel
+      entity: alarm_control_panel.kiai
+      states:
+      - arm_home
+      - arm_night
+      - arm_away
+      - arm_vacation
+      grid_options:
+        columns: full
+    - type: tile
+      entity: alarm_control_panel.kiai
+      name: Force home
+      icon: mdi:shield-home-outline
+      color: orange
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: kiai.arm
+        data:
+          mode: home
+          force: true
+        confirmation:
+          text: Arm in home mode and skip anything that is open or offline?
+      icon_tap_action:
+        action: perform-action
+        perform_action: kiai.arm
+        data:
+          mode: home
+          force: true
+        confirmation:
+          text: Arm in home mode and skip anything that is open or offline?
+    - type: tile
+      entity: alarm_control_panel.kiai
+      name: Force night
+      icon: mdi:shield-moon-outline
+      color: orange
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: kiai.arm
+        data:
+          mode: night
+          force: true
+        confirmation:
+          text: Arm in night mode and skip anything that is open or offline?
+      icon_tap_action:
+        action: perform-action
+        perform_action: kiai.arm
+        data:
+          mode: night
+          force: true
+        confirmation:
+          text: Arm in night mode and skip anything that is open or offline?
+    - type: tile
+      entity: alarm_control_panel.kiai
+      name: Panic
+      icon: mdi:alarm-light
+      color: red
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: alarm_control_panel.alarm_trigger
+        data:
+          entity_id: alarm_control_panel.kiai
+        confirmation:
+          text: Set off the alarm now?
+      icon_tap_action:
+        action: perform-action
+        perform_action: alarm_control_panel.alarm_trigger
+        data:
+          entity_id: alarm_control_panel.kiai
+        confirmation:
+          text: Set off the alarm now?
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: heading
+      heading: Doors and windows
+      icon: mdi:door
+    - type: tile
+      entity: binary_sensor.front_door
+      name: Front door
+      state_content:
+      - state
+      - last_changed
+    - type: tile
+      entity: binary_sensor.back_door
+      name: Back door
+      state_content:
+      - state
+      - last_changed
+    - type: tile
+      entity: binary_sensor.bedroom_door
+      name: Bedroom door
+      state_content:
+      - state
+      - last_changed
+    - type: tile
+      entity: binary_sensor.kitchen_window
+      name: Kitchen window
+      state_content:
+      - state
+      - last_changed
+    - type: heading
+      heading: Motion
+      icon: mdi:motion-sensor
+    - type: tile
+      entity: binary_sensor.hallway_motion
+      name: Hallway
+      state_content:
+      - state
+      - last_changed
+    - type: tile
+      entity: binary_sensor.living_room_motion
+      name: Living room
+      state_content:
+      - state
+      - last_changed
+    - type: heading
+      heading: Hazards
+      icon: mdi:water-alert
+    - type: tile
+      entity: binary_sensor.water_heater_leak
+      name: Water heater
+      state_content:
+      - state
+      - last_changed
+    - type: tile
+      entity: binary_sensor.kitchen_smoke
+      name: Kitchen smoke
+      state_content:
+      - state
+      - last_changed
+  - type: grid
+    cards:
+    - type: heading
+      heading: Activity
+      icon: mdi:history
+    - type: markdown
+      content: |-
+        {% set h = state_attr('sensor.kiai_last_event','history') or [] %}{% if h %}| When | What happened |
+        |:--|:--|
+        {% for e in h[:12] %}| {{ (e.time | as_datetime | as_local).strftime('%a %-I:%M %p') }} | {{ e.message }}{{ ' *(test)*' if e.test_mode and e.kind != 'test_mode' }} |
+        {% endfor %}{% else %}Nothing yet.{% endif %}
+      grid_options:
+        columns: full
+    - type: heading
+      heading: System
+      icon: mdi:cog
+    - type: tile
+      entity: binary_sensor.kiai_ready_to_arm
+      name: Ready to arm
+    - type: tile
+      entity: binary_sensor.kiai_problem
+      name: Sensor problems
+    - type: tile
+      entity: binary_sensor.kiai_hazard
+      name: Hazards
+    - type: tile
+      entity: switch.kiai_test_mode
+      name: Test mode
+      tap_action:
+        action: more-info
+      icon_tap_action:
+        action: more-info

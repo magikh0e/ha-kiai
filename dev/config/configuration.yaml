@@ -1,0 +1,108 @@
+# Demo devices. Flip an input_boolean to open a door or trip a sensor.
+default_config:
+
+homeassistant:
+  name: Demo Home
+  time_zone: Pacific/Honolulu
+
+input_boolean:
+  sim_front_door:
+    name: "Sim: Front door"
+  sim_back_door:
+    name: "Sim: Back door"
+  sim_bedroom_door:
+    name: "Sim: Bedroom door"
+  sim_kitchen_window:
+    name: "Sim: Kitchen window"
+  sim_hallway_motion:
+    name: "Sim: Hallway motion"
+  sim_living_room_motion:
+    name: "Sim: Living room motion"
+  sim_water_heater_leak:
+    name: "Sim: Water heater leak"
+  sim_smoke:
+    name: "Sim: Kitchen smoke"
+  sim_siren:
+    name: "Sim: siren"
+  sim_lamp:
+    name: "Sim: lamp"
+  sim_strip:
+    name: "Sim: strip"
+
+template:
+  - binary_sensor:
+      - name: Front door
+        unique_id: demo_front_door
+        device_class: door
+        state: "{{ is_state('input_boolean.sim_front_door', 'on') }}"
+      - name: Back door
+        unique_id: demo_back_door
+        device_class: door
+        state: "{{ is_state('input_boolean.sim_back_door', 'on') }}"
+      - name: Bedroom door
+        unique_id: demo_bedroom_door
+        device_class: door
+        state: "{{ is_state('input_boolean.sim_bedroom_door', 'on') }}"
+      - name: Kitchen window
+        unique_id: demo_kitchen_window
+        device_class: window
+        state: "{{ is_state('input_boolean.sim_kitchen_window', 'on') }}"
+      - name: Hallway motion
+        unique_id: demo_hallway_motion
+        device_class: motion
+        state: "{{ is_state('input_boolean.sim_hallway_motion', 'on') }}"
+      - name: Living room motion
+        unique_id: demo_living_room_motion
+        device_class: motion
+        state: "{{ is_state('input_boolean.sim_living_room_motion', 'on') }}"
+      - name: Water heater leak
+        unique_id: demo_water_heater_leak
+        device_class: moisture
+        state: "{{ is_state('input_boolean.sim_water_heater_leak', 'on') }}"
+      - name: Kitchen smoke
+        unique_id: demo_smoke
+        device_class: smoke
+        state: "{{ is_state('input_boolean.sim_smoke', 'on') }}"
+  - switch:
+      - name: Hallway siren
+        unique_id: demo_siren
+        state: "{{ is_state('input_boolean.sim_siren', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.sim_siren
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.sim_siren
+  - light:
+      - name: Living room lamp
+        unique_id: demo_lamp
+        state: "{{ is_state('input_boolean.sim_lamp', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.sim_lamp
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.sim_lamp
+  - light:
+      - name: Porch lights
+        unique_id: demo_strip
+        state: "{{ is_state('input_boolean.sim_strip', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.sim_strip
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.sim_strip
+
+# Stands in for a phone running the companion app.
+notify:
+  - platform: group
+    name: mobile_app_demo_phone
+    services:
+      - action: persistent_notification
