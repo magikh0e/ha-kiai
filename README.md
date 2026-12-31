@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="custom_components/kiai/brand/dark_icon@2x.png">
+    <img src="custom_components/kiai/brand/icon@2x.png" width="200" alt="Kiaʻi logo: a shield holding a house with a watchful eye">
+  </picture>
+</p>
+
 # Kiaʻi
 
 *Hawaiian: guard, watchman.*
