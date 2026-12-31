@@ -13,8 +13,8 @@
 A few that are easy to get wrong:
 
 - **Gates and garage doors** you arrive through are entry doors.
-- **Sheds and outbuildings** you don't enter on the way home fit better under windows and
-  other openings.
+- **Sheds and outbuildings** work best as a [zone](Zones.md) with their door as an entry
+  door, so you get time to disarm. Without zones, put them under windows and other openings.
 - **Inside doors** are interior sensors.
 
 ## Modes
@@ -26,6 +26,8 @@ A few that are easy to get wrong:
 | Away | Yes | Watched |
 | Vacation | Yes | Watched |
 
+With [zones](Zones.md), each part of the property can be in a different mode.
+
 ## Confirming movement
 
 With **Confirm movement with a second sensor** on, the first interior sensor only alerts
@@ -33,7 +35,7 @@ your phone. The alarm sounds if a different device also trips within two minutes
 flaky motion sensor can't wake the street that way.
 
 If you only have one interior sensor, turn this off. Otherwise movement alone will never
-sound the alarm.
+sound the alarm. Each [zone](Zones.md) has its own setting for this, off by default.
 
 ## Arming with something open
 

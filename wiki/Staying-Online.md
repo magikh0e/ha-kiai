@@ -17,6 +17,31 @@ One missed switch in that chain is enough to stop the alerts. A clean shutdown m
 too: losing power suddenly can damage storage, so have Home Assistant shut down before the
 battery runs out.
 
+### EcoFlow
+
+I like EcoFlow power stations for this. They run far longer than a small UPS, and I
+contribute to the [EcoFlow integration for Home Assistant](https://github.com/tolwi/hassio-ecoflow-cloud), which shows the battery
+level next to your alarm. Check that your model has a UPS mode, and that everything plugged
+into it stays on when you switch the wall power off.
+
+This warns you while there is still time to act. Use your own battery sensor and phone:
+
+```yaml
+alias: Backup battery is running down
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.your_ecoflow_battery_level
+    below: 30
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      title: Backup power
+      message: The alarm's backup battery is below 30%.
+```
+
+The integration reads from EcoFlow's cloud, so the level stops updating if the internet is
+down too. That is one more reason for a backup connection.
+
 ## Backup internet
 
 A second connection keeps phone alerts and remote access working when the main line is

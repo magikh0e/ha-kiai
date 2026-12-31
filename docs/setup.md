@@ -45,9 +45,25 @@ notifications turned on. Speakers also need a text-to-speech engine.
 
 <img src="images/responses.png" width="420" alt="Choosing phones, speakers, lights and sirens">
 
+## Zones
+
+A zone is a part of the property with its own alarm panel, such as a lab or a garage. You
+don't need any for a single house.
+
+1. Give your sensors the right **area**, under **Settings → Areas**.
+2. Choose **Add a zone**, name it, and pick its areas. It takes over every sensor there.
+   Everything else belongs to the house.
+3. Choose what it does when the house changes. By default it is fully armed whenever the
+   house is armed, and stays armed when you disarm the house.
+
+<img src="images/zone.png" width="420" alt="Settings for the lab zone">
+
+See [Zones](https://github.com/magikh0e/ha-kiai/wiki/Zones) for how they work together.
+
 ## PINs
 
-Choose **Add a PIN** for each person. Once there is a PIN, disarming always needs one.
+Choose **Add a PIN** for each person. Once there is a PIN, disarming always needs one. If
+you have zones, a PIN can be limited to some of them. The first one has to work everywhere.
 
 ## Dashboard
 
@@ -56,7 +72,7 @@ Choose **Add a PIN** for each person. Once there is a PIN, disarming always need
 
 1. Go to **Settings → Dashboards → Add dashboard** and start from scratch.
 2. Open it, choose **Edit**, then **Raw configuration editor** from the menu.
-3. Paste the file and change the door, gate, motion, hazard and camera entities to yours.
+3. Paste the file and change the zone, door, gate, motion, hazard and camera entities to yours.
 
 **Force home** and **Force night** arm even when something is open or offline.
 
@@ -68,9 +84,10 @@ Assistant and a second internet connection are strongly advised.
 - **Backup power:** put a UPS or battery backup on everything between a sensor and your
   phone: the Home Assistant machine, Zigbee, Z-Wave or other hubs, network switches,
   Wi-Fi access points, the router and the modem. Cameras and sirens that plug into the
-  wall need it too.
-- **Backup internet:** a second connection, such as Starlink or cellular, keeps phone alerts and
-  remote access working when the main line is down. Use a router that switches over by
+  wall need it too. A power station with a UPS mode, such as an EcoFlow, runs longer than a
+  small UPS, and the [EcoFlow integration](https://github.com/tolwi/hassio-ecoflow-cloud) shows its battery level in Home Assistant.
+- **Backup internet:** a second connection, such as Starlink or cellular, keeps phone
+  alerts and remote access working when the main line is down. Use a router that switches over by
   itself, and put the Starlink equipment on backup power as well.
 - **Without internet**, sensors, sirens and lights that work locally carry on, but phone
   alerts away from home do not arrive. Cloud speakers and voices may stop too.

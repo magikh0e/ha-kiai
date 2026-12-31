@@ -36,15 +36,19 @@ class Ready(KiaiEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         """Return whether nothing blocks arming."""
-        return not any(any(self.hub.engine.blockers(mode)) for mode in Mode)
+        return not any(
+            any(zone.engine.blockers(mode)) for zone in self.hub.zones for mode in Mode
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return what is in the way."""
         # Home mode has no exit delay, so it lists every open door.
-        open_, _ = self.hub.engine.blockers(Mode.HOME)
-        _, offline = self.hub.engine.blockers(Mode.AWAY)
-        return {"open": list(open_), "offline": list(offline)}
+        engines = [zone.engine for zone in self.hub.zones]
+        return {
+            "open": [e for engine in engines for e in engine.blockers(Mode.HOME)[0]],
+            "offline": [e for engine in engines for e in engine.blockers(Mode.AWAY)[1]],
+        }
 
 
 class Problem(KiaiEntity, BinarySensorEntity):
@@ -81,9 +85,9 @@ class Hazard(KiaiEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         """Return whether a hazard is present."""
-        return bool(self.hub.engine.hazards)
+        return bool(self.hub.hazards)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the active sensors."""
-        return {"active": list(self.hub.engine.hazards)}
+        return {"active": self.hub.hazards}

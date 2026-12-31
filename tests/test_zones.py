@@ -1,0 +1,388 @@
+"""Zones: parts of the property with their own panel that follow the house."""
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import async_mock_service
+
+from custom_components.kiai import const as c
+from custom_components.kiai.codes import make_code
+
+from .test_integration import (
+    FRONT,
+    KITCHEN,
+    OUTPUTS,
+    PANEL,
+    SENSORS,
+    WINDOW,
+    change,
+    forward,
+    settle,
+    setup,
+    state,
+)
+
+LAB = "alarm_control_panel.kiai_lab"
+SHED = "alarm_control_panel.kiai_shed"
+LAB_DOOR = "binary_sensor.lab_door"
+LAB_MOTION = "binary_sensor.lab_motion"
+SHED_DOOR = "binary_sensor.shed_door"
+ALL = {
+    **SENSORS,
+    "entry_sensors": [FRONT, LAB_DOOR],
+    "perimeter_sensors": [WINDOW, SHED_DOOR],
+    "interior_sensors": [*SENSORS["interior_sensors"], LAB_MOTION],
+}
+
+
+def place(hass, entity_id, area):
+    """Register an entity in an area, as a real integration would."""
+    domain, name = entity_id.split(".")
+    registry = er.async_get(hass)
+    entry = registry.async_get_or_create(domain, "demo", name, suggested_object_id=name)
+    assert entry.entity_id == entity_id
+    area_id = ar.async_get(hass).async_get_or_create(area).id
+    registry.async_update_entity(entity_id, area_id=area_id)
+    return area_id
+
+
+def zone(zone_id, *areas, **options):
+    return {
+        **c.ZONE_DEFAULTS,
+        "id": zone_id,
+        "name": zone_id.title(),
+        "areas": list(areas),
+        **options,
+    }
+
+
+async def zoned(hass, *, live=True, lab=None, shed=None, **options):
+    """Set up a house with a lab and a shed."""
+    lab_area = place(hass, LAB_DOOR, "Lab")
+    place(hass, LAB_MOTION, "Lab")
+    shed_area = place(hass, SHED_DOOR, "Shed")
+    for entity_id in (LAB_DOOR, LAB_MOTION, SHED_DOOR):
+        hass.states.async_set(entity_id, "off")
+    zones = [
+        zone("lab", lab_area, **(lab or {})),
+        zone("shed", shed_area, **shed or {}),
+    ]
+    options = {**OUTPUTS, **ALL, c.CONF_ZONES: zones, **options}
+    return await setup(hass, live=live, **options)
+
+
+async def do(hass, service, panel=PANEL, **data):
+    await hass.services.async_call(
+        "alarm_control_panel", service, {"entity_id": panel, **data}, blocking=True
+    )
+    await settle(hass)
+
+
+def states(hass):
+    return [state(hass, panel) for panel in (PANEL, LAB, SHED)]
+
+
+async def night(hass, freezer, **data):
+    await do(hass, "alarm_arm_night", **data)
+    await forward(hass, freezer, 31)
+
+
+async def test_night_in_the_house_arms_the_rest_fully(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    await zoned(hass)
+    assert hass.states.get(LAB).name == "Kiaʻi Lab"
+    await do(hass, "alarm_arm_night")
+    assert states(hass) == ["armed_night", "arming", "arming"]
+    await forward(hass, freezer, 31)
+    assert states(hass) == ["armed_night", "armed_away", "armed_away"]
+
+    # Movement in the house at night is people; in the lab it is an intruder.
+    await change(hass, KITCHEN, "on")
+    assert states(hass) == ["armed_night", "armed_away", "armed_away"]
+    await change(hass, LAB_MOTION, "on")
+    assert states(hass) == ["armed_night", "triggered", "armed_away"]
+    push = calls["notify.mobile_app_phone"][-1].data
+    assert push["title"] == "ALARM"
+    assert push["message"].startswith("Alarm in Lab: ")
+    assert push["data"]["tag"] == "kiai_alarm_lab"
+    assert calls["siren.turn_on"]
+
+
+async def test_working_in_the_lab_at_night(hass: HomeAssistant, calls, freezer) -> None:
+    await zoned(hass)
+    await night(hass, freezer)
+    await do(hass, "alarm_disarm", LAB)
+    assert states(hass) == ["armed_night", "disarmed", "armed_away"]
+    await change(hass, LAB_DOOR, "on")
+    await change(hass, LAB_MOTION, "on")
+    # Pressing the house's button again does not lock you in.
+    await do(hass, "alarm_arm_night")
+    assert states(hass) == ["armed_night", "disarmed", "armed_away"]
+    await change(hass, SHED_DOOR, "on")
+    assert states(hass) == ["armed_night", "disarmed", "triggered"]
+
+
+async def test_disarming_the_house(hass: HomeAssistant, calls, freezer) -> None:
+    await zoned(hass, shed={"when_disarmed": "disarm"})
+    await night(hass, freezer)
+    await do(hass, "alarm_disarm")
+    assert states(hass) == ["disarmed", "armed_away", "disarmed"]
+
+
+async def test_one_zone_does_not_silence_another(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    await zoned(hass)
+    await night(hass, freezer)
+    await change(hass, SHED_DOOR, "on")
+    await change(hass, WINDOW, "on")
+    assert states(hass) == ["triggered", "armed_away", "triggered"]
+    calls["siren.turn_off"].clear()
+    await do(hass, "alarm_disarm")
+    assert states(hass) == ["disarmed", "armed_away", "triggered"]
+    assert not calls["siren.turn_off"]
+    await do(hass, "alarm_disarm", SHED)
+    assert calls["siren.turn_off"]
+    # Two alarms, two notifications.
+    tags = {x.data["data"]["tag"] for x in calls["notify.mobile_app_phone"]}
+    assert {"kiai_alarm", "kiai_alarm_shed"} <= tags
+
+
+async def test_each_zone_keeps_its_own_time(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    await zoned(hass)
+    await night(hass, freezer)
+    await change(hass, LAB_DOOR, "on")
+    assert states(hass) == ["armed_night", "pending", "armed_away"]
+    await forward(hass, freezer, 10)
+    await change(hass, FRONT, "on")
+    assert states(hass) == ["pending", "pending", "armed_away"]
+    await forward(hass, freezer, 11)
+    assert states(hass) == ["pending", "triggered", "armed_away"]
+    await forward(hass, freezer, 10)
+    assert states(hass) == ["triggered", "triggered", "armed_away"]
+
+
+async def test_refusal_arms_nothing(hass: HomeAssistant, calls) -> None:
+    await zoned(hass)
+    await change(hass, SHED_DOOR, "on")
+    assert state(hass, "binary_sensor.kiai_ready_to_arm") == "off"
+    with pytest.raises(ServiceValidationError) as err:
+        await do(hass, "alarm_arm_night")
+    assert err.value.translation_placeholders["details"].startswith("Shed open: ")
+    assert states(hass) == ["disarmed"] * 3
+    await hass.services.async_call(
+        c.DOMAIN, "arm", {"mode": "night", "force": True}, blocking=True
+    )
+    assert states(hass) == ["armed_night", "arming", "arming"]
+
+
+async def test_arm_one_zone(hass: HomeAssistant, calls) -> None:
+    await zoned(hass)
+    arm = {"mode": "home", "panel": LAB}
+    await hass.services.async_call(c.DOMAIN, "arm", arm, blocking=True)
+    assert states(hass) == ["disarmed", "armed_home", "disarmed"]
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            c.DOMAIN, "arm", {"mode": "home", "panel": FRONT}, blocking=True
+        )
+
+
+async def test_no_gap_between_away_and_vacation(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    await zoned(hass)
+    await night(hass, freezer)
+    await do(hass, "alarm_arm_vacation")
+    # Empty zones have nobody to wait for, so they are guarded throughout.
+    assert states(hass) == ["arming", "armed_vacation", "armed_vacation"]
+
+
+async def test_leaving_time_is_kept_when_the_mode_changes(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    await zoned(hass)
+    await do(hass, "alarm_arm_night")
+    await do(hass, "alarm_arm_vacation")
+    assert states(hass) == ["arming", "arming", "arming"]
+
+
+async def test_limited_pin(hass: HomeAssistant, calls, freezer) -> None:
+    codes = [make_code("Owner", "1111"), make_code("Helper", "2222", ["lab"])]
+    follow = {"when_disarmed": "disarm", "when_home": "home"}
+    await zoned(hass, codes=codes, lab=follow, shed=follow)
+    await night(hass, freezer)
+    with pytest.raises(ServiceValidationError) as err:
+        await do(hass, "alarm_disarm", code="2222")
+    assert err.value.translation_key == "wrong_zone"
+    assert states(hass) == ["armed_night", "armed_away", "armed_away"]
+    await do(hass, "alarm_disarm", LAB, code="2222")
+    assert states(hass) == ["armed_night", "disarmed", "armed_away"]
+    await do(hass, "alarm_disarm", code="1111")
+    assert states(hass) == ["disarmed"] * 3
+
+
+async def test_house_pin_cannot_lower_other_zones(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    codes = [make_code("Owner", "1111"), make_code("Guest", "2222", ["main"])]
+    follow = {"when_disarmed": "disarm", "when_home": "home"}
+    await zoned(hass, codes=codes, lab=follow)
+    await night(hass, freezer)
+    await do(hass, "alarm_disarm", code="2222")
+    assert states(hass) == ["disarmed", "armed_away", "armed_away"]
+    # Arming takes no PIN, so it must not lower the lab either.
+    await do(hass, "alarm_arm_home")
+    assert states(hass) == ["armed_home", "armed_away", "armed_away"]
+    await do(hass, "alarm_arm_night", code="1111")
+    await do(hass, "alarm_arm_home", code="1111")
+    assert states(hass) == ["armed_home", "armed_home", "armed_away"]
+
+
+async def test_restart_keeps_every_zone(hass: HomeAssistant, calls, freezer) -> None:
+    entry = await zoned(hass)
+    await night(hass, freezer)
+    await do(hass, "alarm_disarm", LAB)
+    await change(hass, SHED_DOOR, "on")
+    calls["siren.turn_on"].clear()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await settle(hass)
+    assert states(hass) == ["armed_night", "disarmed", "triggered"]
+    assert calls["siren.turn_on"]
+
+
+async def test_new_zone_is_not_left_unguarded(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    entry = await zoned(hass)
+    zones = entry.options[c.CONF_ZONES]
+    options = {**entry.options, c.CONF_ZONES: []}
+    hass.config_entries.async_update_entry(entry, options=options)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(LAB) is None
+    assert er.async_get(hass).async_get(LAB) is None
+    await do(hass, "alarm_arm_night")
+
+    options = {**entry.options, c.CONF_ZONES: zones}
+    hass.config_entries.async_update_entry(entry, options=options)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert states(hass) == ["armed_night", "armed_away", "armed_away"]
+    await change(hass, SHED_DOOR, "on")
+    assert states(hass) == ["armed_night", "armed_away", "triggered"]
+
+
+async def test_moving_a_sensor_to_another_area(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    await zoned(hass)
+    await night(hass, freezer)
+    place(hass, SHED_DOOR, "Lab")
+    await hass.async_block_till_done()
+    await settle(hass)
+    assert states(hass) == ["armed_night", "armed_away", "armed_away"]
+    await change(hass, SHED_DOOR, "on")
+    assert states(hass) == ["armed_night", "triggered", "armed_away"]
+
+
+async def test_leaving_arms_a_zone_that_was_disarmed(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    hass.states.async_set("person.a", "home")
+    await zoned(hass, persons=["person.a"], presence_action="arm")
+    await night(hass, freezer)
+    await do(hass, "alarm_disarm", LAB)
+    await change(hass, "person.a", "not_home")
+    await forward(hass, freezer, 301)
+    assert states(hass) == ["armed_night", "arming", "armed_away"]
+
+
+async def test_leaving_arms_everything(hass: HomeAssistant, calls, freezer) -> None:
+    hass.states.async_set("person.a", "home")
+    await zoned(hass, persons=["person.a"], presence_action="arm")
+    await change(hass, "person.a", "not_home")
+    await forward(hass, freezer, 301)
+    await forward(hass, freezer, 31)
+    assert states(hass) == ["armed_away"] * 3
+    assert len(calls["notify.mobile_app_phone"]) == 1
+
+
+async def test_test_mode_needs_every_zone_disarmed(hass: HomeAssistant, calls) -> None:
+    entry = await zoned(hass)
+    await do(hass, "alarm_arm_home", LAB)
+    with pytest.raises(ServiceValidationError):
+        entry.runtime_data.async_set_test_mode(True)
+
+
+async def test_privacy_is_per_zone(hass: HomeAssistant, calls, freezer) -> None:
+    place(hass, "switch.lab_privacy", "Lab")
+    for name in ("house_privacy", "lab_privacy"):
+        hass.states.async_set(f"switch.{name}", "off")
+    switches = ["switch.house_privacy", "switch.lab_privacy"]
+    entry = await zoned(hass, live=False, privacy_switches=switches)
+    for name in ("turn_on", "turn_off"):
+        calls[f"switch.{name}"] = async_mock_service(hass, "switch", name)
+    entry.runtime_data.async_set_test_mode(False)
+    await night(hass, freezer)
+    # Asleep in the house, but the lab cameras are watching.
+    assert calls["switch.turn_on"][-1].data["entity_id"] == ["switch.house_privacy"]
+    off = [x.data["entity_id"] for x in calls["switch.turn_off"]]
+    assert off == [["switch.lab_privacy"]]
+
+
+async def test_zone_screens(hass: HomeAssistant, calls) -> None:
+    entry = await zoned(hass, live=False)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, c.CONF_ZONES: []}
+    )
+    lab, shed = (ar.async_get(hass).async_get_area_by_name(x) for x in ("Lab", "Shed"))
+    empty = ar.async_get(hass).async_create("Empty")
+    flow = hass.config_entries.options
+
+    async def screen(step, *inputs):
+        result = await flow.async_init(entry.entry_id)
+        result = await flow.async_configure(result["flow_id"], {"next_step_id": step})
+        for values in inputs:
+            assert result["type"] is FlowResultType.FORM
+            result = await flow.async_configure(result["flow_id"], values)
+        await hass.async_block_till_done()
+        return result
+
+    follow = {k: v for k, v in c.ZONE_DEFAULTS.items() if k != "areas"}
+    for name, areas, error in (
+        ("House", [lab.id], {"name": "bad_name"}),
+        ("Lab", [], {"areas": "no_sensors_there"}),
+        ("Lab", [empty.id], {"areas": "no_sensors_there"}),
+    ):
+        bad = await screen("add_zone", {"name": name, "areas": areas, **follow})
+        assert bad["errors"] == error
+    done = await screen("add_zone", {"name": "Lab", "areas": [lab.id], **follow})
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    assert state(hass, LAB) == "disarmed"
+    bad = await screen("add_zone", {"name": "Shed", "areas": [lab.id], **follow})
+    assert bad["errors"] == {"areas": "area_taken"}
+
+    changed = {"name": "Workshop", "areas": [lab.id, shed.id], **follow}
+    await screen("edit_zone", {"zone": "lab"}, changed)
+    assert hass.states.get(LAB).name == "Kiaʻi Workshop"
+
+    pin = {"name": "Helper", "pin": "2222", "zones": ["lab"]}
+    assert (await screen("add_code", pin))["errors"] == {"base": "need_full_pin"}
+    await screen("add_code", {"name": "Owner", "pin": "1111"})
+    assert (await screen("add_code", pin))["type"] is FlowResultType.CREATE_ENTRY
+    bad = await screen("remove_code", {"names": ["Owner"]})
+    assert bad["errors"] == {"base": "keep_full_pin"}
+
+    await screen("remove_zone", {"zones": ["lab"]})
+    assert hass.states.get(LAB) is None
+    # A PIN for a zone that is gone must not start working everywhere.
+    await do(hass, "alarm_arm_home")
+    with pytest.raises(ServiceValidationError):
+        await do(hass, "alarm_disarm", code="2222")
+    await do(hass, "alarm_disarm", code="1111")

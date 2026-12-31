@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -43,15 +44,13 @@ from .engine import (
     Event,
     Kind,
     Mode,
-    NotReadyError,
     Role,
+    Sensor,
     Settings,
     State,
     Status,
-    WrongStateError,
-    Zone,
 )
-from .evidence import Evidence
+from .evidence import Evidence, area_of
 from .responder import Responder
 
 _LOGGER = logging.getLogger(__name__)
@@ -75,14 +74,50 @@ def _status(value: str | None) -> Status:
     return Status.UNKNOWN
 
 
+@dataclass(slots=True)
+class Zone:
+    """A part of the property with its own panel. The house is one too."""
+
+    id: str
+    name: str
+    engine: Engine
+    # What to do when the house changes, by CONF_WHEN option. Empty: the house.
+    follow: Mapping[str, str] = field(default_factory=dict)
+    # Pictures of an entry delay, deleted if it turns out to be a homecoming.
+    session_files: list[str] = field(default_factory=list)
+    trips: int = 0
+
+    @property
+    def is_main(self) -> bool:
+        """Return whether this is the house."""
+        return self.id == c.MAIN
+
+    @property
+    def watching(self) -> bool:
+        """Return whether nobody should be inside."""
+        engine = self.engine
+        return engine.state is State.TRIGGERED or (
+            engine.state in (State.ARMED, State.PENDING) and engine.mode in UNOCCUPIED
+        )
+
+    def target(self, mode: Mode) -> Mode | None:
+        """Return the mode to follow the house into, if any."""
+        value = self.follow.get(c.CONF_WHEN[mode], c.STAY)
+        return None if value == c.STAY else Mode(value)
+
+
 class Hub:
-    """Owns the engine, its timers, and everything that reacts to it."""
+    """Owns the engines, their timer, and everything that reacts to them."""
 
     def __init__(self, hass: HomeAssistant, entry: KiaiConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
         self.options: dict[str, Any] = {**c.DEFAULTS, **entry.options}
-        self.engine = Engine(self._zones(), self._settings())
+        self.zones = self._build_zones()
+        self.main = self.zones[0]
+        self._zone_of_sensor = {
+            entity_id: zone for zone in self.zones for entity_id in zone.engine.sensors
+        }
         self.evidence = Evidence(hass, self.options)
         self.responder = Responder(hass, self)
         self.test_mode = True
@@ -99,23 +134,68 @@ class Hub:
         self._listeners: set[CALLBACK_TYPE] = set()
         self._unsubs: list[CALLBACK_TYPE] = []
         self._timer: CALLBACK_TYPE | None = None
+        self._due = 0.0
         self._presence_timer: CALLBACK_TYPE | None = None
         self._warned: set[str] = set()
-        self._session_files: list[str] = []
         self._last_capture = 0.0
-        self._trips = 0
 
     # ---- setup -----------------------------------------------------------
 
-    def _zones(self) -> list[Zone]:
+    def _build_zones(self) -> list[Zone]:
+        """Return the house, followed by the configured zones."""
+        self._zone_of_area = {
+            area: config["id"]
+            for config in self.options[c.CONF_ZONES]
+            for area in config[c.CONF_AREAS]
+        }
+        sensors: dict[str, list[Sensor]] = {}
         registry = er.async_get(self.hass)
-        zones = []
         for role, key in c.CONF_ROLES.items():
             for entity_id in self.options[key]:
                 entity = registry.async_get(entity_id)
                 group = (entity.device_id if entity else None) or entity_id
-                zones.append(Zone(entity_id, role, group))
+                sensors.setdefault(self.zone_id(entity_id), []).append(
+                    Sensor(entity_id, role, group)
+                )
+        settings = self._settings()
+        zones = [Zone(c.MAIN, c.MAIN_NAME, Engine(sensors.get(c.MAIN, ()), settings))]
+        for stored in self.options[c.CONF_ZONES]:
+            config = {**c.ZONE_DEFAULTS, **stored}
+            rules = replace(settings, confirm_motion=config[c.CONF_CONFIRM_MOTION])
+            engine = Engine(sensors.get(config["id"], ()), rules)
+            zones.append(Zone(config["id"], config["name"], engine, config))
         return zones
+
+    def zone_id(self, entity_id: str) -> str:
+        """Return the zone an entity belongs to, going by its area."""
+        if not self._zone_of_area:
+            return c.MAIN
+        return self._zone_of_area.get(area_of(self.hass, entity_id) or "", c.MAIN)
+
+    @property
+    def split(self) -> bool:
+        """Return whether there is more than the house."""
+        return len(self.zones) > 1
+
+    @property
+    def sensors(self) -> list[str]:
+        """Return every sensor in every zone."""
+        return list(self._zone_of_sensor)
+
+    @property
+    def hazards(self) -> list[str]:
+        """Return active hazard sensors in every zone."""
+        return [e for zone in self.zones for e in zone.engine.hazards]
+
+    @property
+    def sounding(self) -> bool:
+        """Return whether the alarm is going off in any zone."""
+        return any(z.engine.state is State.TRIGGERED for z in self.zones)
+
+    @property
+    def disarmed(self) -> bool:
+        """Return whether every zone is disarmed."""
+        return all(z.engine.state is State.DISARMED for z in self.zones)
 
     def _settings(self) -> Settings:
         o = self.options
@@ -130,35 +210,53 @@ class Hub:
     async def async_start(self) -> None:
         """Restore state and start watching."""
         stored = await self._store.async_load()
-        was_triggered = False
+        saved: dict[str, dict[str, Any]] = {}
         if stored:
             self.test_mode = stored.get("test_mode", True)
             self.log = stored.get("log", [])
-            self._session_files = stored.get("session_files", [])
+            saved = {c.MAIN: stored, **stored.get("zones", {})}
+        for zone in self.zones:
+            if zone.id not in saved:
+                continue
+            zone.session_files = saved[zone.id].get("session_files", [])
             try:
-                self.engine.load(stored["engine"])
+                zone.engine.load(saved[zone.id]["engine"])
             except KeyError, ValueError, TypeError:
                 _LOGGER.exception("Could not restore the alarm state; it is disarmed")
-            was_triggered = self.engine.state is State.TRIGGERED
+        was_triggered = self.sounding
 
         now = _now()
-        events: list[Event] = []
-        # Read sensors before acting on a deadline that passed while Home
-        # Assistant was down, so arming can see which doors are open.
-        for entity_id in self.engine.zones:
-            if state := self.hass.states.get(entity_id):
-                # `update` settles deadlines first, so hold this one back.
-                deadline, self.engine.deadline = self.engine.deadline, None
-                events += self.engine.update(entity_id, _status(state.state), now)
-                self.engine.deadline = self.engine.deadline or deadline
-        events += self.engine.tick(now)
+        events: list[tuple[Zone, Event]] = []
+        for zone in self.zones:
+            # Read sensors before acting on a deadline that passed while Home
+            # Assistant was down, so arming can see which doors are open.
+            for entity_id in zone.engine.sensors:
+                if state := self.hass.states.get(entity_id):
+                    # `update` settles deadlines first, so hold this one back.
+                    engine = zone.engine
+                    deadline, engine.deadline = engine.deadline, None
+                    found = engine.update(entity_id, _status(state.state), now)
+                    events += [(zone, event) for event in found]
+                    engine.deadline = engine.deadline or deadline
+            events += [(zone, event) for event in zone.engine.tick(now)]
+        if saved and saved.keys() != {zone.id for zone in self.zones}:
+            events += self._adopt(saved, now)
+            self._changed()
 
-        if self.engine.zones:
+        if self.sensors:
             self._unsubs.append(
                 async_track_state_change_event(
-                    self.hass, list(self.engine.zones), self._sensor_changed
+                    self.hass, self.sensors, self._sensor_changed
                 )
             )
+        if self.split:
+            for kind in (
+                er.EVENT_ENTITY_REGISTRY_UPDATED,
+                dr.EVENT_DEVICE_REGISTRY_UPDATED,
+            ):
+                self._unsubs.append(
+                    self.hass.bus.async_listen(kind, self._registry_changed)
+                )
         if self.options[c.CONF_PERSONS]:
             self._unsubs.append(
                 async_track_state_change_event(
@@ -178,14 +276,42 @@ class Hub:
         await self.evidence.async_cleanup()
         self._check_health()
 
-        if was_triggered and not any(e.kind is Kind.TRIGGERED for e in events):
+        if was_triggered and not any(e.kind is Kind.TRIGGERED for _, e in events):
             # Sirens and speakers may not be loaded yet during startup.
             self._unsubs.append(async_at_started(self.hass, self._resume))
         self._process(events)
 
     @callback
+    def _adopt(self, saved: Mapping[str, Any], now: float) -> list[tuple[Zone, Event]]:
+        """Let new zones follow the house.
+
+        Their sensors were the house's until now. If the house is armed they
+        must not end up unguarded.
+        """
+        mode = self.main.engine.mode
+        if mode is None:
+            return []
+        return [
+            (zone, event)
+            for zone in self.zones
+            if zone.id not in saved
+            for event in zone.engine.arm(
+                zone.target(mode) or mode, now, force=True, exit_delay=False
+            )
+        ]
+
+    @callback
+    def _registry_changed(self, _: HAEvent[Any]) -> None:
+        """Start again when a sensor has moved to another zone."""
+        if any(
+            self.zone_id(entity_id) != zone.id
+            for entity_id, zone in self._zone_of_sensor.items()
+        ):
+            self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+
+    @callback
     def _resume(self, _: HomeAssistant) -> None:
-        if self.engine.state is State.TRIGGERED:
+        if self.sounding:
             # Restarted mid-alarm: carry on sounding.
             self.responder.alarm_started()
         else:
@@ -204,10 +330,17 @@ class Hub:
 
     def _dump(self) -> dict[str, Any]:
         return {
-            "engine": self.engine.dump(),
+            "engine": self.main.engine.dump(),
+            "session_files": self.main.session_files,
+            "zones": {
+                zone.id: {
+                    "engine": zone.engine.dump(),
+                    "session_files": zone.session_files,
+                }
+                for zone in self.zones[1:]
+            },
             "test_mode": self.test_mode,
             "log": self.log,
-            "session_files": self._session_files,
         }
 
     # ---- listeners -------------------------------------------------------
@@ -242,11 +375,11 @@ class Hub:
         # A sensor coming back online already open has not just tripped.
         if new and old and new.state == STATE_ON and old.state == STATE_OFF:
             self._follow(event.data["entity_id"])
-        self._process(
-            self.engine.update(
-                event.data["entity_id"], _status(new.state if new else None), _now()
-            )
+        zone = self._zone_of_sensor[event.data["entity_id"]]
+        found = zone.engine.update(
+            event.data["entity_id"], _status(new.state if new else None), _now()
         )
+        self._process([(zone, item) for item in found])
 
     @property
     def live_camera(self) -> str | None:
@@ -267,10 +400,22 @@ class Hub:
     def _tick(self, _: datetime) -> None:
         self._timer = None
         # The loop clock and wall clock can differ by a hair; never miss.
-        self._process(self.engine.tick(max(_now(), self.engine.deadline or 0)))
+        now = max(_now(), self._due)
+        self._process([(z, e) for z in self.zones for e in z.engine.tick(now)])
 
-    async def async_check_code(self, code: str | None) -> str | None:
-        """Return the owner of a code, or raise if it is wrong."""
+    def _allowed(self, owner: str | None, zone: Zone) -> bool:
+        """Return whether someone's code works in a zone."""
+        codes = self.options[c.CONF_CODES]
+        if not codes:
+            return True
+        return any(
+            code["name"] == owner
+            and (not code.get("zones") or zone.id in code["zones"])
+            for code in codes
+        )
+
+    async def async_check_code(self, code: str | None, zone: Zone) -> str | None:
+        """Return the owner of a code, or raise if it does not work here."""
         codes = self.options[c.CONF_CODES]
         if not codes:
             return None
@@ -289,6 +434,12 @@ class Hub:
             raise ServiceValidationError(
                 translation_domain=c.DOMAIN, translation_key="wrong_code"
             )
+        if not self._allowed(owner, zone):
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN,
+                translation_key="wrong_zone",
+                translation_placeholders={"zone": zone.name},
+            )
         self._lockout.succeeded()
         return owner
 
@@ -299,56 +450,131 @@ class Hub:
         *,
         force: bool = False,
         by: str | None = None,
+        zone: Zone | None = None,
     ) -> None:
         """Arm on someone's request."""
+        zone = zone or self.main
+        owner = None
         # Moving between armed modes can lower protection, so it needs a code.
-        if self.options[c.CONF_CODE_TO_ARM] or self.engine.state is not State.DISARMED:
-            by = await self.async_check_code(code) or by
-        self._arm(mode, force=force, by=by)
+        if self.options[c.CONF_CODE_TO_ARM] or zone.engine.state is not State.DISARMED:
+            owner = await self.async_check_code(code, zone)
+        self._arm(zone, mode, force=force, by=owner or by, owner=owner)
+
+    def _followers(self, mode: Mode, owner: str | None) -> list[tuple[Zone, Mode]]:
+        """Return the zones that change along with the house, and to what."""
+        plan = []
+        for zone in self.zones[1:]:
+            target = zone.target(mode)
+            engine = zone.engine
+            if target is None or engine.is_set(target):
+                continue
+            if engine.state in (State.PENDING, State.TRIGGERED):
+                continue  # busy with a break-in, and armed again afterwards
+            if (
+                engine.mode in UNOCCUPIED
+                and target not in UNOCCUPIED
+                and not self._allowed(owner, zone)
+            ):
+                continue  # less protection takes a code that works there
+            plan.append((zone, target))
+        return plan
 
     @callback
-    def _arm(self, mode: Mode, *, force: bool, by: str | None) -> None:
+    def _arm(
+        self,
+        zone: Zone,
+        mode: Mode,
+        *,
+        force: bool,
+        by: str | None,
+        owner: str | None = None,
+    ) -> None:
+        plan = [(zone, mode)]
+        if zone.is_main and not zone.engine.is_set(mode):
+            plan += self._followers(mode, owner)
         force = force or self.options[c.CONF_OPEN_POLICY] == c.POLICY_BYPASS
-        try:
-            events = self.engine.arm(mode, _now(), force=force, by=by)
-        except NotReadyError as err:
-            parts = []
-            if err.open:
-                parts.append(f"open: {self.names(err.open)}")
-            if err.offline:
-                parts.append(f"offline: {self.names(err.offline)}")
+        if zone.engine.state in (State.PENDING, State.TRIGGERED):
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN, translation_key="alarm_active"
+            )
+        # Check every zone before arming any, so a refusal changes nothing.
+        if not force and (details := self._blockers(plan)):
             raise ServiceValidationError(
                 translation_domain=c.DOMAIN,
                 translation_key="not_ready",
-                translation_placeholders={"details": "; ".join(parts)},
-            ) from err
-        except WrongStateError as err:
-            raise ServiceValidationError(
-                translation_domain=c.DOMAIN, translation_key="alarm_active"
-            ) from err
+                translation_placeholders={"details": details},
+            )
+        now = _now()
+        events = [(zone, e) for e in zone.engine.arm(mode, now, force=True, by=by)]
+        for other, target in plan[1:]:
+            # Nobody is inside a zone that is fully armed, so there is no one to
+            # give time to leave.
+            engine = other.engine
+            empty = engine.state is State.ARMED and engine.mode in UNOCCUPIED
+            events += [
+                (other, e)
+                for e in other.engine.arm(
+                    target,
+                    now,
+                    force=True,
+                    # One notification about people leaving is enough.
+                    by=None if by == "presence" else by,
+                    exit_delay=not (empty and target in UNOCCUPIED),
+                )
+                # Every zone starting its exit delay would flood the history.
+                if e.kind is not Kind.ARMING
+            ]
         self._process(events)
 
-    async def async_disarm(self, code: str | None, by: str | None = None) -> None:
+    def _blockers(self, plan: Iterable[tuple[Zone, Mode]]) -> str:
+        """Describe the sensors that stand in the way of arming."""
+        parts = []
+        for zone, mode in plan:
+            if zone.engine.is_set(mode):
+                continue
+            open_, offline = zone.engine.blockers(mode)
+            where = f"{zone.name} " if self.split else ""
+            if open_:
+                parts.append(f"{where}open: {self.names(open_)}")
+            if offline:
+                parts.append(f"{where}offline: {self.names(offline)}")
+        return "; ".join(parts)
+
+    async def async_disarm(
+        self, code: str | None, by: str | None = None, zone: Zone | None = None
+    ) -> None:
         """Disarm on someone's request."""
-        by = await self.async_check_code(code) or by
-        self._process(self.engine.disarm(by))
+        zone = zone or self.main
+        owner = await self.async_check_code(code, zone)
+        zones = [zone]
+        if zone.is_main:
+            zones += [
+                other
+                for other in self.zones[1:]
+                if other.follow[c.CONF_WHEN_DISARMED] == c.DISARM
+                and self._allowed(owner, other)
+            ]
+        by = owner or by
+        self._process([(z, e) for z in zones for e in z.engine.disarm(by)])
 
     @callback
-    def async_panic(self, by: str | None = None) -> None:
+    def async_panic(self, by: str | None = None, zone: Zone | None = None) -> None:
         """Sound the alarm on request."""
-        self._process(self.engine.panic(_now(), by))
+        zone = zone or self.main
+        self._process([(zone, e) for e in zone.engine.panic(_now(), by)])
 
     @callback
     def async_set_test_mode(self, on: bool) -> None:
         """Switch test mode. Only while disarmed, so it cannot dodge the PIN."""
-        if self.engine.state is not State.DISARMED:
+        if not self.disarmed:
             raise ServiceValidationError(
                 translation_domain=c.DOMAIN, translation_key="disarm_first"
             )
         self.test_mode = on
         self._record("test_mode", "Test mode on" if on else "Test mode off")
         if not on:
-            self.responder.privacy(True)
+            for zone in self.zones:
+                self.responder.privacy(zone, True)
         self._changed()
 
     # ---- outputs ---------------------------------------------------------
@@ -359,29 +585,39 @@ class Hub:
         self._publish()
 
     @callback
-    def _record(self, kind: str, message: str, entity_id: str | None = None) -> None:
+    def _record(
+        self,
+        kind: str,
+        message: str,
+        entity_id: str | None = None,
+        zone: Zone | None = None,
+    ) -> None:
         item = {
             "time": dt_util.utcnow().isoformat(),
             "kind": kind,
             "message": message,
             "entity_id": entity_id,
+            "zone": zone.name if zone and self.split else None,
             "test_mode": self.test_mode,
         }
         self.log = [item, *self.log][:LOG_SIZE]
         self.hass.bus.async_fire(c.EVENT, item)
 
-    def _describe(self, event: Event) -> str:
+    def _describe(self, zone: Zone, event: Event) -> str:
         name = self.name(event.entity_id)
-        mode = f"{self.engine.mode}" if self.engine.mode else ""
+        mode = f"{zone.engine.mode}" if zone.engine.mode else ""
+        where = f"{zone.name}: " if self.split else ""
+        inside = f" in {zone.name}" if self.split else ""
         by = f" by {event.by}" if event.by else ""
-        skipped = f"; not protected: {self.names(event.zones)}" if event.zones else ""
+        names = self.names(event.skipped)
+        skipped = f"; not protected: {names}" if names else ""
         return {
-            Kind.ARMING: f"Arming ({mode}){by}",
-            Kind.ARMED: f"Armed ({mode}){by}{skipped}",
-            Kind.REARMED: f"Alarm timed out, armed again ({mode}){skipped}",
-            Kind.DISARMED: f"Disarmed{by}",
-            Kind.PENDING: f"{name} opened, entry delay started",
-            Kind.TRIGGERED: f"Alarm: {name}{by}",
+            Kind.ARMING: f"{where}Arming ({mode}){by}",
+            Kind.ARMED: f"{where}Armed ({mode}){by}{skipped}",
+            Kind.REARMED: f"{where}Alarm timed out, armed again ({mode}){skipped}",
+            Kind.DISARMED: f"{where}Disarmed{by}",
+            Kind.PENDING: f"{where}{name} opened, entry delay started",
+            Kind.TRIGGERED: f"Alarm{inside}: {name}{by}",
             Kind.ACTIVITY: f"{name} during alarm",
             Kind.UNCONFIRMED: f"{name}: movement, not confirmed yet",
             Kind.LATE_OPEN: f"{name} came back online open and is not protected",
@@ -391,19 +627,19 @@ class Hub:
         }[event.kind]
 
     @callback
-    def _process(self, events: list[Event]) -> None:
-        for event in events:
-            message = self._describe(event)
+    def _process(self, events: list[tuple[Zone, Event]]) -> None:
+        for zone, event in events:
+            message = self._describe(zone, event)
             _LOGGER.info("%s", message)
-            self._record(event.kind, message, event.entity_id)
-            self.responder.handle(event, message)
+            self._record(event.kind, message, event.entity_id, zone)
+            self.responder.handle(zone, event, message)
             if event.kind is Kind.TRIGGERED:
-                self._trips += 1
-                self._session_files = []
+                zone.trips += 1
+                zone.session_files = []
             if event.kind is Kind.DISARMED:
-                self._end_session()
+                self._end_session(zone)
             elif event.kind in CAPTURE_ON:
-                self._capture(event, message)
+                self._capture(zone, event, message)
         self._schedule()
         if events:
             self._apply_privacy(events)
@@ -412,7 +648,7 @@ class Hub:
             self._publish()
 
     @callback
-    def _capture(self, event: Event, message: str) -> None:
+    def _capture(self, zone: Zone, event: Event, message: str) -> None:
         """Take pictures without holding up the alert."""
         if self.test_mode or not self.options[c.CONF_CAMERAS]:
             return
@@ -420,18 +656,18 @@ class Hub:
         if event.kind is Kind.ACTIVITY and now - self._last_capture < CAPTURE_GAP:
             return
         self._last_capture = now
-        trips = self._trips
+        trips = zone.trips
 
         async def run() -> None:
             files = await self.evidence.async_capture(event.entity_id)
             if not files:
                 return
             if event.kind is not Kind.PENDING:
-                self.responder.evidence(event, message, files[0])
-            elif self._trips != trips:
+                self.responder.evidence(zone, event, message, files[0])
+            elif zone.trips != trips:
                 pass  # it became an alarm, so these are evidence: keep them
-            elif self.engine.state is State.PENDING:
-                self._session_files += files
+            elif zone.engine.state is State.PENDING:
+                zone.session_files += files
                 self._changed()
             else:
                 # Someone came home and disarmed while the camera was busy.
@@ -440,24 +676,22 @@ class Hub:
         self.entry.async_create_background_task(self.hass, run(), "kiai_capture")
 
     @callback
-    def _end_session(self) -> None:
-        files, self._session_files = self._session_files, []
+    def _end_session(self, zone: Zone) -> None:
+        files, zone.session_files = zone.session_files, []
         if files:
             # An ordinary homecoming: do not keep pictures of the household.
             self.hass.async_create_task(self.evidence.async_delete(files))
 
     @callback
-    def _apply_privacy(self, events: list[Event]) -> None:
-        if not any(
-            e.kind in (Kind.ARMED, Kind.REARMED, Kind.DISARMED, Kind.TRIGGERED)
-            for e in events
-        ):
-            return
-        watching = self.engine.state is State.TRIGGERED or (
-            self.engine.state in (State.ARMED, State.PENDING)
-            and self.engine.mode in UNOCCUPIED
-        )
-        self.responder.privacy(not watching)
+    def _apply_privacy(self, events: list[tuple[Zone, Event]]) -> None:
+        changed = {
+            zone.id
+            for zone, event in events
+            if event.kind in (Kind.ARMED, Kind.REARMED, Kind.DISARMED, Kind.TRIGGERED)
+        }
+        for zone in self.zones:
+            if zone.id in changed:
+                self.responder.privacy(zone, not zone.watching)
 
     # ---- timers ----------------------------------------------------------
 
@@ -470,11 +704,12 @@ class Hub:
     @callback
     def _schedule(self) -> None:
         self._cancel_timer()
-        if self.engine.deadline is not None:
+        if deadlines := [
+            z.engine.deadline for z in self.zones if z.engine.deadline is not None
+        ]:
+            self._due = min(deadlines)
             self._timer = async_track_point_in_utc_time(
-                self.hass,
-                self._tick,
-                dt_util.utc_from_timestamp(self.engine.deadline),
+                self.hass, self._tick, dt_util.utc_from_timestamp(self._due)
             )
 
     # ---- presence --------------------------------------------------------
@@ -497,6 +732,15 @@ class Hub:
             self._presence_timer()
             self._presence_timer = None
 
+    def _unguarded(self) -> list[tuple[Zone, Mode]]:
+        """Return disarmed zones that should be armed when nobody is there."""
+        return [
+            (zone, target)
+            for zone in self.zones
+            if zone.engine.state is State.DISARMED
+            and (target := Mode.AWAY if zone.is_main else zone.target(Mode.AWAY))
+        ]
+
     @callback
     def _person_changed(self, event: HAEvent[EventStateChangedData]) -> None:
         if (
@@ -505,7 +749,7 @@ class Hub:
         ):
             self._cancel_presence()
             return
-        if self._presence_timer or self.engine.state is not State.DISARMED:
+        if self._presence_timer or not self._unguarded():
             return
         self._presence_timer = async_call_later(
             self.hass, self.options[c.CONF_PRESENCE_MINUTES] * 60, self._all_left
@@ -514,19 +758,24 @@ class Hub:
     @callback
     def _all_left(self, _: datetime) -> None:
         self._presence_timer = None
-        if not self._everyone_away() or self.engine.state is not State.DISARMED:
+        unguarded = self._unguarded()
+        if not self._everyone_away() or not unguarded:
             return
+        names = ", ".join(zone.name for zone, _ in unguarded)
         if self.options[c.CONF_PRESENCE_ACTION] == c.PRESENCE_REMIND:
-            self.responder.notice("Everyone has left", "The alarm is not armed.")
+            self.responder.notice(
+                "Everyone has left",
+                f"Not armed: {names}." if self.split else "The alarm is not armed.",
+            )
             return
         # Someone without a tracked phone may still be inside.
         cutoff = dt_util.utcnow() - timedelta(
             minutes=self.options[c.CONF_PRESENCE_MINUTES]
         )
-        for zone in self.engine.zones.values():
-            state = self.hass.states.get(zone.entity_id)
+        for sensor in (s for z, _ in unguarded for s in z.engine.sensors.values()):
+            state = self.hass.states.get(sensor.entity_id)
             if (
-                zone.role is Role.INTERIOR
+                sensor.role is Role.INTERIOR
                 and state
                 and (
                     state.state == STATE_ON
@@ -538,14 +787,18 @@ class Hub:
                     f"Everyone has left, but {state.name} saw recent movement.",
                 )
                 return
-        self._arm(Mode.AWAY, force=True, by="presence")
+        # Arming the house takes most zones with it. Then pick up the rest, such
+        # as one that was disarmed on its own.
+        for zone, mode in unguarded:
+            if zone.engine.state is State.DISARMED:
+                self._arm(zone, mode, force=True, by="presence")
 
     # ---- health ----------------------------------------------------------
 
     @callback
     def _check_health(self, _: datetime | None = None) -> None:
         now = _now()
-        watched = [*self.engine.zones, *self.options[c.CONF_CAMERAS]]
+        watched = [*self.sensors, *self.options[c.CONF_CAMERAS]]
         watched += self.options[c.CONF_SIRENS]
         limit = self.options[c.CONF_OFFLINE_MINUTES] * 60
         offline: dict[str, float] = {}

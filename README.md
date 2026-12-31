@@ -19,7 +19,7 @@ camera entities you already have into an alarm, set up entirely in the UI.
 > power source, such as a UPS or battery. Have a backup internet connection, such as
 > Starlink or cellular, on backup power too. See [Staying online](docs/setup.md#staying-online).
 
-![The Kiaʻi dashboard with the alarm panel, sensors and activity log](docs/images/dashboard.png)
+![The Kiaʻi dashboard with the house in night mode, the lab disarmed, and the other zones fully armed](docs/images/dashboard.png)
 
 The Monitor screen switches to the camera nearest whatever just tripped:
 
@@ -30,7 +30,7 @@ The Monitor screen switches to the camera nearest whatever just tripped:
 
 **An alarm, in the dark theme**
 
-![The dashboard while the alarm is triggered by the shed door](docs/images/alarm.png)
+![The dashboard while garage motion sets off the alarm in the Outbuildings zone](docs/images/alarm.png)
 
 **The entry delay, on a phone**
 
@@ -42,6 +42,8 @@ The Monitor screen switches to the camera nearest whatever just tripped:
 
 - **Alarm panel** with home, night, away and vacation modes, exit and entry delays, and
   a PIN per person. State survives a restart, including mid-alarm.
+- **Zones** give other buildings their own panel. The house can be in night mode while the
+  lab and garage are fully armed, and you can disarm only the lab to work late.
 - **Sensor roles** decide what each sensor means:
 
   | Role | Watched in | When it trips |
@@ -78,8 +80,8 @@ The Monitor screen switches to the camera nearest whatever just tripped:
 The [setup guide](docs/setup.md) walks through each screen and has the
 [dashboard](docs/dashboard.yaml) shown above.
 
-The [wiki](https://github.com/magikh0e/ha-kiai/wiki) goes further: sensor roles, automations and troubleshooting.
-Ask questions in [Discussions](https://github.com/magikh0e/ha-kiai/discussions).
+The [wiki](https://github.com/magikh0e/ha-kiai/wiki) goes further: zones, sensor roles,
+automations and troubleshooting. Ask questions in [Discussions](https://github.com/magikh0e/ha-kiai/discussions).
 
 ## Going live
 
@@ -89,17 +91,18 @@ sirens or cameras are used.
 
 1. Run each output once with the `kiai.test_output` action. It works in test mode.
 2. Arm, open doors, and walk around for a few days. Watch **Last event**.
-3. Turn off **Test mode**. It can only be changed while disarmed.
+3. Turn off **Test mode**. It can only be changed while everything is disarmed.
 
 ## Entities and actions
 
 - `alarm_control_panel.kiai`: attributes `mode`, `triggered_by`, `not_protected`.
+- `alarm_control_panel.kiai_<zone>`: one for each zone, with the same attributes.
 - `binary_sensor.kiai_ready_to_arm`, `_problem`, `_hazard`
 - `sensor.kiai_last_event`: the last 20 events in `history`
 - `switch.kiai_test_mode`
 - `camera.kiai_live_view`, if you picked any cameras: attributes `source` (the camera on
   screen), `sensor` and `since`.
-- `kiai.arm` with `mode`, `code` and `force`; `kiai.test_output`
+- `kiai.arm` with `mode`, `panel`, `code` and `force`; `kiai.test_output`
 - Every event also fires `kiai_event` for your own automations.
 
 `alarm_control_panel.alarm_trigger` is a panic button and never asks for a PIN.
@@ -107,6 +110,8 @@ sirens or cameras are used.
 ## Good to know
 
 - An open door that was skipped is protected again as soon as it closes once.
+- Arming the house checks every zone that follows it. If one has something open, nothing is
+  armed and you are told what it is.
 - With one interior sensor, turn off movement confirmation. Otherwise movement alone will
   only ever alert you.
 - PINs are salted and hashed, but a short PIN can be guessed by anyone holding your

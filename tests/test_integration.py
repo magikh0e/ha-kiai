@@ -48,25 +48,6 @@ OUTPUTS = {
 }
 
 
-@pytest.fixture
-def calls(hass: HomeAssistant):
-    """Record every call the alarm makes to other devices."""
-    services = {
-        "notify": ["mobile_app_phone"],
-        "siren": ["turn_on", "turn_off"],
-        "light": ["turn_on", "turn_off"],
-        "tts": ["speak"],
-        "media_player": ["volume_set"],
-        "switch": ["turn_on", "turn_off"],
-        "scene": ["create", "turn_on"],
-    }
-    return {
-        f"{domain}.{name}": async_mock_service(hass, domain, name)
-        for domain, names in services.items()
-        for name in names
-    }
-
-
 async def setup(hass, *, live=True, **options):
     for entity_id in (FRONT, WINDOW, KITCHEN, LIVING, LEAK):
         hass.states.async_set(entity_id, "off")
@@ -559,24 +540,24 @@ def place(hass, entity_id, area):
 
 async def test_live_view_follows_sensors(hass: HomeAssistant, calls) -> None:
     for entity_id, area in {
-        FRONT: "Porch",
-        "camera.porch": "Porch",
+        FRONT: "Lanai",
+        "camera.lanai": "Lanai",
         KITCHEN: "Kitchen",
         "camera.kitchen": "Kitchen",
         WINDOW: "Attic",
     }.items():
         place(hass, entity_id, area)
-    hass.states.async_set("camera.porch", "idle")
+    hass.states.async_set("camera.lanai", "idle")
     hass.states.async_set("camera.kitchen", "idle")
     # Picking the live view itself must not make it show itself.
-    cameras = [LIVE, "camera.porch", "camera.kitchen"]
+    cameras = [LIVE, "camera.lanai", "camera.kitchen"]
     await setup(hass, live=False, cameras=cameras)
 
     def showing():
         attributes = hass.states.get(LIVE).attributes
         return attributes["source"], attributes["sensor"]
 
-    assert showing() == ("camera.porch", None)
+    assert showing() == ("camera.lanai", None)
     # It follows movement while disarmed and in test mode too.
     await change(hass, KITCHEN, "on")
     assert showing() == ("camera.kitchen", KITCHEN)
@@ -592,11 +573,11 @@ async def test_live_view_follows_sensors(hass: HomeAssistant, calls) -> None:
     assert showing() == ("camera.kitchen", KITCHEN)
     await change(hass, FRONT, "off")
     await change(hass, FRONT, "on")
-    assert showing() == ("camera.porch", FRONT)
+    assert showing() == ("camera.lanai", FRONT)
     # An offline camera is not switched to.
     await change(hass, "camera.kitchen", "unavailable")
     await change(hass, KITCHEN, "on")
-    assert showing() == ("camera.porch", FRONT)
+    assert showing() == ("camera.lanai", FRONT)
 
 
 async def test_live_view_picture(hass: HomeAssistant, calls, hass_client) -> None:

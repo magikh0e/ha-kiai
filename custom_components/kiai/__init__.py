@@ -9,6 +9,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from .alarm_control_panel import zone_of_panel
 from .const import DOMAIN
 from .engine import Mode
 from .evidence import EvidenceView
@@ -28,6 +29,7 @@ ARM_SCHEMA = vol.Schema(
         vol.Required("mode"): vol.Coerce(Mode),
         vol.Optional("code"): cv.string,
         vol.Optional("force", default=False): cv.boolean,
+        vol.Optional("panel"): cv.entity_id,
     }
 )
 TEST_SCHEMA = vol.Schema(
@@ -54,11 +56,19 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         return user.name if user else None
 
     async def arm(call: ServiceCall) -> None:
-        await hub().async_arm(
+        kiai, zone = hub(), None
+        if (panel := call.data.get("panel")) and not (
+            zone := zone_of_panel(hass, kiai, panel)
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="not_a_panel"
+            )
+        await kiai.async_arm(
             call.data["mode"],
             call.data.get("code"),
             force=call.data["force"],
             by=await who(call),
+            zone=zone,
         )
 
     async def test_output(call: ServiceCall) -> None:

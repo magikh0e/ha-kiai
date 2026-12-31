@@ -10,14 +10,15 @@ two screens and uses only built-in cards.
 1. **Settings → Dashboards → Add dashboard**, and start from scratch.
 2. Open it, choose **Edit**, then **Raw configuration editor** from the menu.
 3. Paste the file.
-4. Change the entities under **Doors and windows**, **Gates and outbuildings**,
+4. Under **Zones**, list your own zone panels. If you have none, that part stays hidden.
+5. Change the entities under **Doors and windows**, **Gates and outbuildings**,
    **Motion**, **Hazards** and **All cameras** to yours. The `kiai` ones stay the same.
 
 ## The two screens
 
-- **Main:** the alarm panel, every sensor, system health and the activity log.
+- **Main:** the alarm panel, your zones, every sensor, system health and the activity log.
 - **Monitor:** a large live view that follows the action, with the alarm beside it. It
-  suits a tablet on the wall.
+  suits a tablet on the wall. If a zone goes off, its own **Disarm** button appears.
 
 ## Building your own
 

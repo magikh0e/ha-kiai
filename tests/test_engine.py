@@ -8,22 +8,22 @@ from custom_components.kiai.engine import (
     Mode,
     NotReadyError,
     Role,
+    Sensor,
     Settings,
     State,
     Status,
     WrongStateError,
-    Zone,
 )
 
 OPEN, CLOSED, UNKNOWN = Status.OPEN, Status.CLOSED, Status.UNKNOWN
 ZONES = [
-    Zone("front", Role.ENTRY, "front"),
-    Zone("window", Role.PERIMETER, "window"),
-    Zone("kitchen", Role.INTERIOR, "kitchen"),
-    Zone("living_motion", Role.INTERIOR, "govee"),
-    Zone("living_occupancy", Role.INTERIOR, "govee"),
-    Zone("leak", Role.HAZARD, "leak"),
-    Zone("jeep", Role.VEHICLE, "jeep"),
+    Sensor("front", Role.ENTRY, "front"),
+    Sensor("window", Role.PERIMETER, "window"),
+    Sensor("kitchen", Role.INTERIOR, "kitchen"),
+    Sensor("living_motion", Role.INTERIOR, "govee"),
+    Sensor("living_occupancy", Role.INTERIOR, "govee"),
+    Sensor("leak", Role.HAZARD, "leak"),
+    Sensor("jeep", Role.VEHICLE, "jeep"),
 ]
 
 
@@ -151,7 +151,7 @@ def test_forced_open_door_protected_once_closed():
     engine = make()
     engine.update("window", OPEN, 1)
     events = engine.arm(Mode.HOME, 2, force=True)
-    assert events[0].zones == ("window",)
+    assert events[0].skipped == ("window",)
     engine.update("window", CLOSED, 10)
     assert engine.bypassed == ()
     assert kinds(engine.update("window", OPEN, 20)) == [Kind.TRIGGERED]
@@ -161,7 +161,7 @@ def test_door_left_open_after_exit_is_reported():
     engine = make()
     engine.arm(Mode.AWAY, 0)
     engine.update("front", OPEN, 5)
-    assert engine.tick(30)[0].zones == ("front",)
+    assert engine.tick(30)[0].skipped == ("front",)
 
 
 def test_door_opened_while_offline_still_trips():
@@ -188,7 +188,7 @@ def test_alarm_times_out_and_rearms():
     engine.update("window", OPEN, 100)
     assert kinds(engine.update("kitchen", OPEN, 150)) == [Kind.ACTIVITY]
     event = engine.tick(400)[0]
-    assert (event.kind, event.zones) == (Kind.REARMED, ("window",))
+    assert (event.kind, event.skipped) == (Kind.REARMED, ("window",))
     engine.update("window", CLOSED, 410)
     assert kinds(engine.update("window", OPEN, 420)) == [Kind.TRIGGERED]
 

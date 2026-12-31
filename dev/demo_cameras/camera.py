@@ -12,7 +12,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 W, H = 960, 540
 # Camera name: the sensors it can see.
 CAMERAS = {
-    "Front porch": ["front_door"],
+    "Front lanai": ["front_door"],
     "Driveway": ["driveway_gate"],
     "Backyard": ["back_door", "lanai_door", "side_gate", "back_gate", "shed_door"],
     "Garage": ["garage_door", "garage_side_door", "garage_motion"],
@@ -40,14 +40,51 @@ def _outside(d, horizon):
     d.rectangle((0, horizon, W, H), fill=52)
 
 
-def _tree(d, x, y, size):
-    d.rectangle((x - 6, y - size, x + 6, y), fill=40)
-    for dx, dy, r in ((-0.35, -1.1, 0.4), (0.3, -1.2, 0.42), (0, -1.55, 0.45)):
-        cx, cy, r = x + dx * size, y + dy * size, r * size
-        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=34)
+def _palm(d, x, y, size, lean=0.15, light=0):
+    """Draw a coconut palm with a curved trunk."""
+    top = (x + lean * size, y - size)
+    trunk = []
+    for step in range(13):
+        t = step / 12
+        trunk.append((x + lean * size * t**2, y - size * t))
+    for step, (px, py) in enumerate(trunk):
+        r = size * (0.045 - 0.0016 * step)
+        d.ellipse(
+            (px - r, py - r, px + r, py + r), fill=light + (70 if step % 2 else 60)
+        )
+    d.line(trunk, fill=light + 66, width=max(3, int(size * 0.055)), joint="curve")
+    for degrees, length in (
+        (-172, 0.62), (-148, 0.66), (-118, 0.56), (-88, 0.5),
+        (-60, 0.56), (-32, 0.66), (-8, 0.62), (165, 0.5), (15, 0.5),
+    ):  # fmt: skip
+        a = math.radians(degrees)
+        shade = light + (58 if degrees < 0 else 44)
+        spine = []
+        for step in range(11):
+            t = step / 10
+            # Fronds rise out of the crown, then droop under their own weight.
+            spine.append(
+                (
+                    top[0] + math.cos(a) * length * size * t,
+                    top[1] + math.sin(a) * length * size * t * 0.8 + 0.42 * size * t**2,
+                )
+            )
+        d.line(spine, fill=shade + 14, width=max(2, int(size * 0.018)))
+        for step, (px, py) in enumerate(spine[1:], 1):
+            leaf = size * 0.2 * math.sin(math.pi * min(1, step / 10 * 0.85 + 0.12))
+            for side in (-0.35, 0.35):
+                d.line(
+                    (px, py, px + side * leaf + math.cos(a) * leaf * 0.5, py + leaf),
+                    fill=shade,
+                    width=max(2, int(size * 0.02)),
+                )
+    for dx in (-0.04, 0.03):
+        r = size * 0.035
+        cx, cy = top[0] + dx * size, top[1] + 0.05 * size
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=light + 84)
 
 
-def _front_porch(d):
+def _front_lanai(d):
     d.rectangle((0, 0, W, 380), fill=66)
     for y in range(20, 380, 26):
         d.line((0, y, W, y), fill=56, width=2)
@@ -62,14 +99,14 @@ def _front_porch(d):
     d.rectangle((650, 140, 830, 270), fill=28)
     d.line((740, 140, 740, 270), fill=112, width=6)
     d.polygon([(400, 430), (560, 430), (590, 470), (370, 470)], fill=56)
-    d.rectangle((180, 330, 250, 415), fill=100)
-    d.ellipse((150, 220, 280, 350), fill=76)
+    _palm(d, 212, 345, 150, 0.08, 95)
+    d.polygon([(170, 335), (260, 335), (246, 420), (184, 420)], fill=112)
 
 
 def _driveway(d):
     _outside(d, 220)
-    _tree(d, 130, 260, 120)
-    _tree(d, 850, 270, 140)
+    _palm(d, 130, 262, 170, 0.15, 14)
+    _palm(d, 850, 272, 195, -0.2, 14)
     d.polygon([(400, 220), (560, 220), (900, H), (60, H)], fill=92)
     for x in range(0, 390, 22):
         d.rectangle((x, 200, x + 8, 290), fill=110)
@@ -86,7 +123,8 @@ def _backyard(d):
     _outside(d, 230)
     for x in range(0, W, 28):
         d.rectangle((x, 160, x + 24, 262), fill=62 + x // 28 % 3 * 4)
-    _tree(d, 720, 330, 150)
+    _palm(d, 730, 350, 250, -0.15, 48)
+    _palm(d, 880, 320, 200, 0.1, 34)
     d.rectangle((90, 150, 300, 340), fill=92)
     d.polygon([(70, 154), (195, 84), (320, 154)], fill=112)
     d.rectangle((155, 210, 235, 340), fill=66)
@@ -160,7 +198,7 @@ def _grow_room(d):
 
 
 SCENES = {
-    "Front porch": (_front_porch, 440, 250),
+    "Front lanai": (_front_lanai, 440, 250),
     "Driveway": (_driveway, 440, 230),
     "Backyard": (_backyard, 470, 240),
     "Garage": (_garage, 500, 260),

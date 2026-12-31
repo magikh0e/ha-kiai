@@ -26,13 +26,13 @@ SENSORS = {
         "binary_sensor.driveway_gate",
         "binary_sensor.side_gate",
         "binary_sensor.back_gate",
+        "binary_sensor.shed_door",
+        "binary_sensor.lab_door",
+        "binary_sensor.grow_room_door",
     ],
     "perimeter_sensors": [
         "binary_sensor.kitchen_window",
         "binary_sensor.bedroom_window",
-        "binary_sensor.shed_door",
-        "binary_sensor.lab_door",
-        "binary_sensor.grow_room_door",
     ],
     "interior_sensors": [
         "binary_sensor.bedroom_door",
@@ -54,7 +54,7 @@ SENSORS = {
 }
 CAMERAS = {
     "cameras": [
-        "camera.front_porch_camera",
+        "camera.front_lanai_camera",
         "camera.driveway_camera",
         "camera.backyard_camera",
         "camera.garage_camera",
@@ -66,8 +66,8 @@ CAMERAS = {
 }
 # The live view shows the camera in the same area as the sensor that tripped.
 AREAS = {
-    "Front porch": [
-        "camera.front_porch_camera",
+    "Front lanai": [
+        "camera.front_lanai_camera",
         "binary_sensor.front_door",
     ],
     "Driveway": [
@@ -80,6 +80,8 @@ AREAS = {
         "binary_sensor.lanai_door",
         "binary_sensor.side_gate",
         "binary_sensor.back_gate",
+    ],
+    "Shed": [
         "binary_sensor.shed_door",
     ],
     "Garage": [
@@ -121,9 +123,23 @@ AREAS = {
         "binary_sensor.water_heater_leak",
     ],
 }
+# Buildings with their own panel. They are fully armed whenever the house is.
+ZONES = {
+    "Lab": ["Lab"],
+    "Grow room": ["Grow room"],
+    "Outbuildings": ["Garage", "Shed"],
+}
+FOLLOW = {
+    "when_home": "away",
+    "when_night": "away",
+    "when_away": "away",
+    "when_vacation": "vacation",
+    "when_disarmed": "stay",
+    "confirm_motion": False,
+}
 RESPONSES = {
     "notify": ["mobile_app_demo_phone"],
-    "lights": ["light.living_room_lamp", "light.porch_lights"],
+    "lights": ["light.living_room_lamp", "light.lanai_lights"],
     "sirens": ["switch.hallway_siren"],
     "alarm_volume": 80,
     "voice_delay": 5,
@@ -168,13 +184,17 @@ async def main() -> None:
         flow = await post(flows, {"handler": "kiai"}, **auth)
         done = await post(f"{flows}/{flow['flow_id']}", SENSORS, **auth)
         options = "/api/config/config_entries/options/flow"
-        for page, values in {"responses": RESPONSES, "cameras": CAMERAS}.items():
+
+        async def fill(page, values):
             flow = await post(options, {"handler": done["result"]["entry_id"]}, **auth)
             step = f"{options}/{flow['flow_id']}"
             await post(step, {"next_step_id": page}, **auth)
             result = await post(step, values, **auth)
             if result["type"] != "create_entry":
                 raise SystemExit(json.dumps(result.get("errors")))
+
+        await fill("responses", RESPONSES)
+        await fill("cameras", CAMERAS)
 
         async with http.ws_connect("/api/websocket") as ws:
             await ws.receive_json()
@@ -199,16 +219,21 @@ async def main() -> None:
                 area["name"].lower(): area
                 for area in await send(type="config/area_registry/list")
             }
+            ids = {}
             for name, entities in AREAS.items():
                 area = areas.get(name.lower()) or await send(
                     type="config/area_registry/create", name=name
                 )
+                ids[name] = area["area_id"]
                 for entity_id in entities:
                     await send(
                         type="config/entity_registry/update",
                         entity_id=entity_id,
                         area_id=area["area_id"],
                     )
+            for name, places in ZONES.items():
+                values = {"name": name, "areas": [ids[x] for x in places], **FOLLOW}
+                await fill("add_zone", values)
             path = "kiai-security"
             await send(
                 type="lovelace/dashboards/create",

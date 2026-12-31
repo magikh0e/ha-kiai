@@ -1,5 +1,7 @@
 # An example dashboard using only built-in cards.
 # Settings > Dashboards > Add dashboard, then Edit > Raw configuration editor.
+# Under "Zones", and above the alarm panel on the Monitor screen, list the panels of
+# your own zones, or delete those parts.
 # Change the entities under "Doors and windows", "Gates and outbuildings",
 # "Motion", "Hazards" and "All cameras" to yours.
 title: Kiaʻi
@@ -24,14 +26,17 @@ views:
         columns: full
     - type: markdown
       content: |-
-        {% set p = 'alarm_control_panel.kiai' %}{% set open = state_attr('binary_sensor.kiai_ready_to_arm','open') or [] %}{% set gone = state_attr('binary_sensor.kiai_ready_to_arm','offline') or [] %}{% set skip = state_attr(p,'not_protected') or [] %}{% set t = state_attr(p,'triggered_by') %}
-        {%- if is_state(p,'triggered') %}**Alarm: {{ state_attr(t,'friendly_name') if t else 'panic button' }}**
-        {% elif is_state(p,'pending') %}**{{ state_attr(t,'friendly_name') }} opened. Disarm now.**
-        {% elif is_state(p,'disarmed') %}{% if open %}Open: **{{ open | map('state_attr','friendly_name') | join(', ') }}**
+        {% set ps = integration_entities('kiai') | select('match','alarm_control_panel') | sort %}{% set house = 'alarm_control_panel.kiai' %}{% set open = state_attr('binary_sensor.kiai_ready_to_arm','open') or [] %}{% set gone = state_attr('binary_sensor.kiai_ready_to_arm','offline') or [] %}{% set skip = ps | map('state_attr','not_protected') | reject('none') | sum(start=[]) %}{% set off = ps | reject('eq',house) | select('is_state','disarmed') | map('state_attr','zone') | list %}{% set busy = ps | select('is_state',['triggered','pending']) | list %}
+        {%- for p in busy %}{% set t = state_attr(p,'triggered_by') %}{% set zone = state_attr(p,'zone') %}
+        {% if is_state(p,'triggered') %}**Alarm{{ ' in ' ~ zone if zone }}: {{ state_attr(t,'friendly_name') if t else 'panic button' }}**
+        {% else %}**{{ state_attr(t,'friendly_name') }} opened. Disarm {{ 'the house' if p == house and zone else zone or 'the alarm' }} now.**
+        {% endif %}{% endfor %}{% if not busy %}{% if is_state(house,'disarmed') %}{% if open %}Open: **{{ open | map('state_attr','friendly_name') | join(', ') }}**
         {% else %}Everything is closed.
-        {% endif %}{% elif skip %}Not protected: **{{ skip | map('state_attr','friendly_name') | join(', ') }}**
-        {% else %}Everything is protected.
-        {% endif %}{% if gone %}
+        {% endif %}{% elif not skip and not off %}Everything is protected.
+        {% endif %}{% if skip %}Not protected: **{{ skip | map('state_attr','friendly_name') | join(', ') }}**
+        {% endif %}{% if off and not is_state(house,'disarmed') %}
+        Disarmed: **{{ off | join(', ') }}**
+        {% endif %}{% endif %}{% if gone %}
         Offline: **{{ gone | map('state_attr','friendly_name') | join(', ') }}**
         {% endif %}
       grid_options:
@@ -109,6 +114,55 @@ views:
           entity_id: alarm_control_panel.kiai
         confirmation:
           text: Set off the alarm now?
+      grid_options:
+        columns: full
+    - type: heading
+      heading: Zones
+      icon: mdi:home-group
+      visibility:
+      - condition: state
+        entity: alarm_control_panel.kiai_lab
+        state_not: unavailable
+    - type: tile
+      entity: alarm_control_panel.kiai_lab
+      name: Lab
+      features:
+      - type: alarm-modes
+        modes:
+        - armed_away
+        - disarmed
+      visibility:
+      - condition: state
+        entity: alarm_control_panel.kiai_lab
+        state_not: unavailable
+      grid_options:
+        columns: full
+    - type: tile
+      entity: alarm_control_panel.kiai_grow_room
+      name: Grow room
+      features:
+      - type: alarm-modes
+        modes:
+        - armed_away
+        - disarmed
+      visibility:
+      - condition: state
+        entity: alarm_control_panel.kiai_grow_room
+        state_not: unavailable
+      grid_options:
+        columns: full
+    - type: tile
+      entity: alarm_control_panel.kiai_outbuildings
+      name: Outbuildings
+      features:
+      - type: alarm-modes
+        modes:
+        - armed_away
+        - disarmed
+      visibility:
+      - condition: state
+        entity: alarm_control_panel.kiai_outbuildings
+        state_not: unavailable
       grid_options:
         columns: full
     - type: heading
@@ -346,16 +400,64 @@ views:
       icon: mdi:shield-home
     - type: markdown
       content: |-
-        {% set p = 'alarm_control_panel.kiai' %}{% set open = state_attr('binary_sensor.kiai_ready_to_arm','open') or [] %}{% set gone = state_attr('binary_sensor.kiai_ready_to_arm','offline') or [] %}{% set skip = state_attr(p,'not_protected') or [] %}{% set t = state_attr(p,'triggered_by') %}
-        {%- if is_state(p,'triggered') %}**Alarm: {{ state_attr(t,'friendly_name') if t else 'panic button' }}**
-        {% elif is_state(p,'pending') %}**{{ state_attr(t,'friendly_name') }} opened. Disarm now.**
-        {% elif is_state(p,'disarmed') %}{% if open %}Open: **{{ open | map('state_attr','friendly_name') | join(', ') }}**
+        {% set ps = integration_entities('kiai') | select('match','alarm_control_panel') | sort %}{% set house = 'alarm_control_panel.kiai' %}{% set open = state_attr('binary_sensor.kiai_ready_to_arm','open') or [] %}{% set gone = state_attr('binary_sensor.kiai_ready_to_arm','offline') or [] %}{% set skip = ps | map('state_attr','not_protected') | reject('none') | sum(start=[]) %}{% set off = ps | reject('eq',house) | select('is_state','disarmed') | map('state_attr','zone') | list %}{% set busy = ps | select('is_state',['triggered','pending']) | list %}
+        {%- for p in busy %}{% set t = state_attr(p,'triggered_by') %}{% set zone = state_attr(p,'zone') %}
+        {% if is_state(p,'triggered') %}**Alarm{{ ' in ' ~ zone if zone }}: {{ state_attr(t,'friendly_name') if t else 'panic button' }}**
+        {% else %}**{{ state_attr(t,'friendly_name') }} opened. Disarm {{ 'the house' if p == house and zone else zone or 'the alarm' }} now.**
+        {% endif %}{% endfor %}{% if not busy %}{% if is_state(house,'disarmed') %}{% if open %}Open: **{{ open | map('state_attr','friendly_name') | join(', ') }}**
         {% else %}Everything is closed.
-        {% endif %}{% elif skip %}Not protected: **{{ skip | map('state_attr','friendly_name') | join(', ') }}**
-        {% else %}Everything is protected.
-        {% endif %}{% if gone %}
+        {% endif %}{% elif not skip and not off %}Everything is protected.
+        {% endif %}{% if skip %}Not protected: **{{ skip | map('state_attr','friendly_name') | join(', ') }}**
+        {% endif %}{% if off and not is_state(house,'disarmed') %}
+        Disarmed: **{{ off | join(', ') }}**
+        {% endif %}{% endif %}{% if gone %}
         Offline: **{{ gone | map('state_attr','friendly_name') | join(', ') }}**
         {% endif %}
+      grid_options:
+        columns: full
+    - type: tile
+      entity: alarm_control_panel.kiai_lab
+      name: Lab
+      features:
+      - type: alarm-modes
+        modes:
+        - disarmed
+      visibility:
+      - condition: state
+        entity: alarm_control_panel.kiai_lab
+        state:
+        - triggered
+        - pending
+      grid_options:
+        columns: full
+    - type: tile
+      entity: alarm_control_panel.kiai_grow_room
+      name: Grow room
+      features:
+      - type: alarm-modes
+        modes:
+        - disarmed
+      visibility:
+      - condition: state
+        entity: alarm_control_panel.kiai_grow_room
+        state:
+        - triggered
+        - pending
+      grid_options:
+        columns: full
+    - type: tile
+      entity: alarm_control_panel.kiai_outbuildings
+      name: Outbuildings
+      features:
+      - type: alarm-modes
+        modes:
+        - disarmed
+      visibility:
+      - condition: state
+        entity: alarm_control_panel.kiai_outbuildings
+        state:
+        - triggered
+        - pending
       grid_options:
         columns: full
     - type: alarm-panel
@@ -385,9 +487,9 @@ views:
       heading: All cameras
       icon: mdi:view-grid
     - type: picture-entity
-      entity: camera.front_porch_camera
+      entity: camera.front_lanai_camera
       show_state: false
-      name: Front porch
+      name: Front lanai
       camera_view: auto
       grid_options:
         columns: 6

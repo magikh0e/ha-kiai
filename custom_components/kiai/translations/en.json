@@ -39,6 +39,9 @@
           "responses": "Alerts, voice, lights and sirens",
           "presence": "When everyone leaves",
           "health": "Device health",
+          "add_zone": "Add a zone",
+          "edit_zone": "Change a zone",
+          "remove_zone": "Remove zones",
           "add_code": "Add a PIN",
           "remove_code": "Remove PINs"
         }
@@ -131,12 +134,48 @@
           "low_battery": "Warn when battery is at or below"
         }
       },
+      "edit_zone": {
+        "title": "Change a zone",
+        "data": {
+          "zone": "Zone"
+        }
+      },
+      "zone": {
+        "title": "Zone",
+        "description": "A zone is a part of the property with its own alarm panel, such as a lab. It takes over every sensor in its areas. Everything else belongs to the house.",
+        "data": {
+          "name": "Name",
+          "areas": "Areas",
+          "when_home": "When the house is armed (home)",
+          "when_night": "When the house is armed (night)",
+          "when_away": "When the house is armed (away)",
+          "when_vacation": "When the house is armed (vacation)",
+          "when_disarmed": "When the house is disarmed",
+          "confirm_motion": "Confirm movement with a second sensor"
+        },
+        "data_description": {
+          "areas": "Each area can be in one zone. Put your sensors in areas first.",
+          "when_home": "Away and vacation also watch the motion sensors.",
+          "confirm_motion": "Leave this off if the zone only has one motion sensor, or movement alone will never sound the alarm."
+        }
+      },
+      "remove_zone": {
+        "title": "Remove zones",
+        "description": "Their sensors go back to the house, and their panels are deleted.",
+        "data": {
+          "zones": "Zones to remove"
+        }
+      },
       "add_code": {
         "title": "Add a PIN",
         "description": "Once a PIN exists, disarming always needs one.",
         "data": {
           "name": "Name",
-          "pin": "PIN"
+          "pin": "PIN",
+          "zones": "Only works in"
+        },
+        "data_description": {
+          "zones": "Leave empty for a PIN that works everywhere."
         }
       },
       "remove_code": {
@@ -152,7 +191,11 @@
       "duplicate_sensor": "Each sensor can only have one role.",
       "bad_pin": "Use at least 4 digits, numbers only.",
       "bad_name": "Enter a name that is not already used.",
-      "pin_in_use": "That PIN is already used by someone else."
+      "pin_in_use": "That PIN is already used by someone else.",
+      "area_taken": "One of those areas is already in another zone.",
+      "no_sensors_there": "None of your alarm sensors are in those areas.",
+      "need_full_pin": "First add a PIN that works everywhere, so someone can always disarm the whole property.",
+      "keep_full_pin": "Keep at least one PIN that works everywhere, or remove them all."
     }
   },
   "selector": {
@@ -183,6 +226,21 @@
         "voice": "Voice",
         "lights": "Lights",
         "siren": "Siren"
+      }
+    },
+    "follow": {
+      "options": {
+        "stay": "Leave as it is",
+        "home": "Arm: home (doors and windows)",
+        "night": "Arm: night (doors and windows)",
+        "away": "Arm: away (everything)",
+        "vacation": "Arm: vacation (everything)"
+      }
+    },
+    "when_disarmed": {
+      "options": {
+        "stay": "Leave as it is",
+        "disarm": "Disarm"
       }
     }
   },
@@ -217,11 +275,15 @@
   "services": {
     "arm": {
       "name": "Arm",
-      "description": "Arms the alarm, optionally skipping sensors that are open or offline.",
+      "description": "Arms the house, or one zone, optionally skipping sensors that are open or offline.",
       "fields": {
         "mode": {
           "name": "Mode",
           "description": "How to arm."
+        },
+        "panel": {
+          "name": "Panel",
+          "description": "Which zone to arm. Leave empty for the house."
         },
         "code": {
           "name": "PIN",
@@ -258,10 +320,16 @@
       "message": "Too many wrong PINs. Wait a minute and try again."
     },
     "disarm_first": {
-      "message": "Test mode can only be changed while disarmed."
+      "message": "Test mode can only be changed while everything is disarmed."
     },
     "not_loaded": {
       "message": "Kiaʻi is not running."
+    },
+    "wrong_zone": {
+      "message": "This PIN does not work for {zone}."
+    },
+    "not_a_panel": {
+      "message": "Pick one of the Kiaʻi alarm panels."
     }
   }
 }

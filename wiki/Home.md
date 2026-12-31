@@ -22,6 +22,7 @@ until you trust it.
 |---|---|
 | [Getting Started](Getting-Started.md) | Install, first setup, going live |
 | [Sensors and Modes](Sensors-and-Modes.md) | What each sensor role does, and when |
+| [Zones](Zones.md) | Separate panels for a lab, garage or other buildings |
 | [Alerts and Sirens](Alerts-and-Sirens.md) | Who gets told, what sounds, and in what order |
 | [Cameras and Live View](Cameras-and-Live-View.md) | Areas, snapshots, privacy, the Monitor screen |
 | [Dashboards](Dashboards.md) | Installing and changing the example dashboard |

@@ -6,6 +6,12 @@ arm:
         select:
           translation_key: mode
           options: [home, night, away, vacation]
+    panel:
+      selector:
+        entity:
+          filter:
+            integration: kiai
+            domain: alarm_control_panel
     code:
       selector:
         text:

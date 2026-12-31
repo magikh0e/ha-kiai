@@ -16,7 +16,7 @@ from . import const as c
 from .engine import Event, Kind, State
 
 if TYPE_CHECKING:
-    from .hub import Hub
+    from .hub import Hub, Zone
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -144,11 +144,11 @@ class Responder:
         self._spawn(self._push(title, message, tag="lockout", level="high"))
 
     @callback
-    def evidence(self, event: Event, message: str, name: str) -> None:
+    def evidence(self, zone: Zone, event: Event, message: str, name: str) -> None:
         """Follow an alert with its picture."""
         if self.hub.test_mode:
             return
-        title, tag, level = self._alert(event)
+        title, tag, level = self._alert(zone, event)
         self._spawn(
             self._push(
                 title,
@@ -161,28 +161,32 @@ class Responder:
         )
 
     @staticmethod
-    def _alert(event: Event) -> tuple[str, str, str]:
+    def _alert(zone: Zone, event: Event) -> tuple[str, str, str]:
+        # Alerts with the same tag replace each other, so each zone has its own.
+        end = "" if zone.is_main else f"_{zone.id}"
         if event.kind in (Kind.TRIGGERED, Kind.ACTIVITY):
-            return "ALARM", "alarm", "critical"
+            return "ALARM", f"alarm{end}", "critical"
         if event.kind is Kind.HAZARD:
             return "Hazard detected", f"hazard_{event.entity_id}", "critical"
         if event.kind is Kind.UNCONFIRMED:
-            return "Movement at home", "movement", "high"
+            return "Movement detected", f"movement{end}", "high"
         if event.kind is Kind.VEHICLE:
             return "Vehicle alert", f"vehicle_{event.entity_id}", "high"
-        return "Alarm", "status", "normal"
+        return "Alarm", f"status{end}", "normal"
 
     # ---- engine events ---------------------------------------------------
 
     @callback
-    def handle(self, event: Event, message: str) -> None:
+    def handle(self, zone: Zone, event: Event, message: str) -> None:
         """React to something the engine reported."""
         kind = event.kind
         if kind is Kind.TRIGGERED:
             self.alarm_started()
-        elif kind is Kind.REARMED or (
-            kind is Kind.DISARMED and event.previous is State.TRIGGERED
-        ):
+        elif (
+            kind is Kind.REARMED
+            or (kind is Kind.DISARMED and event.previous is State.TRIGGERED)
+            # Another zone may still have an intruder in it.
+        ) and not self.hub.sounding:
             self.alarm_stopped()
 
         tell = (
@@ -195,10 +199,10 @@ class Responder:
                 Kind.LATE_OPEN,
                 Kind.REARMED,
             )
-            or (kind is Kind.ARMED and (event.zones or event.by == "presence"))
+            or (kind is Kind.ARMED and (event.skipped or event.by == "presence"))
             or (kind is Kind.DISARMED and event.previous is State.TRIGGERED)
         )
-        title, tag, level = self._alert(event)
+        title, tag, level = self._alert(zone, event)
         if self.hub.test_mode:
             if tell or kind is Kind.PENDING:
                 self._pretend(title, message, tag, push=bool(tell))
@@ -206,7 +210,8 @@ class Responder:
         if tell:
             self._spawn(self._push(title, message, tag=tag, level=level))
         if kind is Kind.PENDING:
-            self._spawn(self._speak("Please disarm the alarm."))
+            place = zone.name if self.hub.split else "the alarm"
+            self._spawn(self._speak(f"Please disarm {place}."))
         elif kind is Kind.HAZARD:
             self._spawn(self._speak(f"Warning. {message}."))
 
@@ -379,11 +384,15 @@ class Responder:
     # ---- privacy ---------------------------------------------------------
 
     @callback
-    def privacy(self, on: bool) -> None:
-        """Blind the indoor cameras while people are home."""
+    def privacy(self, zone: Zone, on: bool) -> None:
+        """Blind a zone's indoor cameras while people are in it."""
         if self.hub.test_mode:
             return
-        switches = self._usable(c.CONF_PRIVACY_SWITCHES)
+        switches = [
+            switch
+            for switch in self._usable(c.CONF_PRIVACY_SWITCHES)
+            if self.hub.zone_id(switch) == zone.id
+        ]
         if switches:
             self._spawn(
                 self._call(
@@ -394,7 +403,8 @@ class Responder:
             cameras = [
                 camera
                 for camera in self._usable(c.CONF_CAMERAS)
-                if self.hass.states.get(camera).attributes.get("supported_features", 0)
+                if self.hub.zone_id(camera) == zone.id
+                and self.hass.states.get(camera).attributes.get("supported_features", 0)
                 & CameraEntityFeature.ON_OFF
             ]
             if cameras:

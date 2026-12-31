@@ -33,7 +33,7 @@ LINK_LIFE = timedelta(hours=24)
 FILENAME = re.compile(r"^\d{8}_\d{6}_\d{6}_[a-z0-9_]{1,200}\.jpg$")
 
 
-def _area(hass: HomeAssistant, entity_id: str) -> str | None:
+def area_of(hass: HomeAssistant, entity_id: str) -> str | None:
     entity = er.async_get(hass).async_get(entity_id)
     if entity is None:
         return None
@@ -65,16 +65,16 @@ class Evidence:
                 (entity := registry.async_get(camera)) and entity.platform == DOMAIN
             )
         ]
-        area = _area(self.hass, entity_id) if entity_id else None
+        area = area_of(self.hass, entity_id) if entity_id else None
         return sorted(
-            usable, key=lambda cam: area is None or _area(self.hass, cam) != area
+            usable, key=lambda cam: area is None or area_of(self.hass, cam) != area
         )
 
     def camera_near(self, entity_id: str) -> str | None:
         """Return a usable camera in the sensor's own area, if there is one."""
-        area = _area(self.hass, entity_id)
+        area = area_of(self.hass, entity_id)
         cameras = self.cameras_for(entity_id)
-        if area and cameras and _area(self.hass, cameras[0]) == area:
+        if area and cameras and area_of(self.hass, cameras[0]) == area:
             return cameras[0]
         return None
 

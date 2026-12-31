@@ -24,10 +24,16 @@ def _digest(pin: str, salt: str) -> str:
     ).hex()
 
 
-def make_code(name: str, pin: str) -> dict[str, str]:
-    """Build a stored record for a new PIN. Blocking: run in the executor."""
+def make_code(name: str, pin: str, zones: Iterable[str] = ()) -> dict[str, Any]:
+    """Build a stored record for a new PIN. Blocking: run in the executor.
+
+    Without zones the PIN works everywhere.
+    """
     salt = secrets.token_hex(16)
-    return {"name": name, "salt": salt, "hash": _digest(pin, salt)}
+    code: dict[str, Any] = {"name": name, "salt": salt, "hash": _digest(pin, salt)}
+    if zones := list(zones):
+        code["zones"] = zones
+    return code
 
 
 def match_code(codes: Iterable[Mapping[str, Any]], pin: str) -> str | None:

@@ -70,6 +70,26 @@ CONF_LOW_BATTERY: Final = "low_battery"
 
 CONF_CODES: Final = "codes"
 
+# Zones: parts of the property with their own panel. Everything that is not in
+# one belongs to the house, which the zones follow.
+CONF_ZONES: Final = "zones"
+CONF_AREAS: Final = "areas"
+MAIN: Final = "main"
+MAIN_NAME: Final = "House"
+CONF_WHEN_DISARMED: Final = "when_disarmed"
+CONF_WHEN: Final = {mode: f"when_{mode.value}" for mode in Mode}
+STAY: Final = "stay"
+DISARM: Final = "disarm"
+ZONE_DEFAULTS: Final[dict[str, Any]] = {
+    CONF_AREAS: [],
+    CONF_CONFIRM_MOTION: False,
+    CONF_WHEN_DISARMED: STAY,
+    CONF_WHEN[Mode.HOME]: Mode.AWAY.value,
+    CONF_WHEN[Mode.NIGHT]: Mode.AWAY.value,
+    CONF_WHEN[Mode.AWAY]: Mode.AWAY.value,
+    CONF_WHEN[Mode.VACATION]: Mode.VACATION.value,
+}
+
 DEFAULTS: Final[dict[str, Any]] = {
     **{key: [] for key in CONF_ROLES.values()},
     CONF_EXIT_DELAY: 30,
@@ -102,4 +122,5 @@ DEFAULTS: Final[dict[str, Any]] = {
     CONF_OFFLINE_MINUTES: 10,
     CONF_LOW_BATTERY: 15,
     CONF_CODES: [],
+    CONF_ZONES: [],
 }

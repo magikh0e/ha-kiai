@@ -203,7 +203,7 @@ template:
             target:
               entity_id: input_boolean.sim_lamp
   - light:
-      - name: Porch lights
+      - name: Lanai lights
         unique_id: demo_strip
         state: "{{ is_state('input_boolean.sim_strip', 'on') }}"
         turn_on:

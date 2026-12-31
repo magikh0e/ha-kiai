@@ -20,8 +20,13 @@ async def async_get_config_entry_diagnostics(
     hub = entry.runtime_data
     return {
         "options": async_redact_data(hub.options, REDACT),
-        "engine": async_redact_data(hub.engine.dump(), REDACT),
-        "sensors": {e: s.value for e, s in hub.engine.status.items()},
+        "zones": {
+            zone.id: {
+                "engine": async_redact_data(zone.engine.dump(), REDACT),
+                "sensors": {e: s.value for e, s in zone.engine.status.items()},
+            }
+            for zone in hub.zones
+        },
         "test_mode": hub.test_mode,
         "offline": sorted(hub.offline),
         "low_battery": hub.low_battery,

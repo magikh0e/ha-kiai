@@ -5,6 +5,15 @@
 The error says what is open or offline. Close it, or arm anyway with `force: true`. If a
 sensor shows as open when it's shut, look at that sensor in Home Assistant first.
 
+With [zones](Zones.md), arming the house also checks the zones that follow it. The error
+names the zone.
+
+## A zone didn't change with the house
+
+- It's set to **Leave as it is** for that mode, or it was already armed that way.
+- It was sounding or in its entry delay. Those are left alone.
+- It would have been less protected, and the PIN used doesn't work there.
+
 ## Nothing sounded or flashed
 
 Check **Test mode**. While it's on, only phones are used. To try an output for real, run
@@ -39,6 +48,8 @@ Its `offline` and `low_battery` attributes list the devices. It can come on for 
 after a restart while devices connect.
 
 ## Wrong PIN
+
+"This PIN does not work for" a zone means the PIN is right but limited to other zones.
 
 Five wrong PINs lock the keypad for a minute and alert your phones.
 

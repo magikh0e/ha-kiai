@@ -72,7 +72,7 @@ SHELL = frozenset({Role.ENTRY, Role.PERIMETER})
 
 
 @dataclass(frozen=True, slots=True)
-class Zone:
+class Sensor:
     """One sensor.
 
     `group` identifies the physical device. One device often exposes several
@@ -91,7 +91,7 @@ class Event:
     kind: Kind
     entity_id: str | None = None
     by: str | None = None
-    zones: tuple[str, ...] = ()
+    skipped: tuple[str, ...] = ()
     previous: State | None = None
 
 
@@ -129,10 +129,10 @@ class WrongStateError(Exception):
 class Engine:
     """Alarm state machine driven by sensor updates and `tick`."""
 
-    def __init__(self, zones: Iterable[Zone], settings: Settings) -> None:
-        self.zones = {zone.entity_id: zone for zone in zones}
+    def __init__(self, sensors: Iterable[Sensor], settings: Settings) -> None:
+        self.sensors = {sensor.entity_id: sensor for sensor in sensors}
         self.settings = settings
-        self.status = dict.fromkeys(self.zones, Status.UNKNOWN)
+        self.status = dict.fromkeys(self.sensors, Status.UNKNOWN)
         self.state = State.DISARMED
         self.mode: Mode | None = None
         self.deadline: float | None = None
@@ -145,13 +145,13 @@ class Engine:
 
     # ---- queries ---------------------------------------------------------
 
-    def active(self, mode: Mode | None = None) -> list[Zone]:
+    def active(self, mode: Mode | None = None) -> list[Sensor]:
         """Return the sensors that can trip the alarm in a mode."""
         mode = mode or self.mode
         if mode is None:
             return []
         roles = SHELL | {Role.INTERIOR} if mode in UNOCCUPIED else SHELL
-        return [zone for zone in self.zones.values() if zone.role in roles]
+        return [sensor for sensor in self.sensors.values() if sensor.role in roles]
 
     @property
     def bypassed(self) -> tuple[str, ...]:
@@ -168,25 +168,29 @@ class Engine:
         """Return (open, offline) sensors that stand in the way of arming."""
         leaving = self._exit_delay(mode) > 0
         open_, offline = [], []
-        for zone in self.active(mode):
-            status = self.status[zone.entity_id]
+        for sensor in self.active(mode):
+            status = self.status[sensor.entity_id]
             if status is Status.UNKNOWN:
-                offline.append(zone.entity_id)
+                offline.append(sensor.entity_id)
             elif (
                 status is Status.OPEN
-                and zone.role in SHELL
+                and sensor.role in SHELL
                 # The door you are about to walk out of may be open.
-                and not (leaving and zone.role is Role.ENTRY)
+                and not (leaving and sensor.role is Role.ENTRY)
             ):
-                open_.append(zone.entity_id)
+                open_.append(sensor.entity_id)
         return tuple(open_), tuple(offline)
+
+    def is_set(self, mode: Mode) -> bool:
+        """Return whether arming in this mode would change nothing."""
+        return self.mode is mode and self.state in (State.ARMED, State.ARMING)
 
     @property
     def hazards(self) -> tuple[str, ...]:
         """Hazard sensors that are currently active."""
         return tuple(
             z.entity_id
-            for z in self.zones.values()
+            for z in self.sensors.values()
             if z.role is Role.HAZARD and self.status[z.entity_id] is Status.OPEN
         )
 
@@ -196,12 +200,18 @@ class Engine:
     # ---- commands --------------------------------------------------------
 
     def arm(
-        self, mode: Mode, now: float, *, force: bool = False, by: str | None = None
+        self,
+        mode: Mode,
+        now: float,
+        *,
+        force: bool = False,
+        by: str | None = None,
+        exit_delay: bool = True,
     ) -> list[Event]:
         """Arm, starting the exit delay when the mode has one."""
         if self.state in (State.PENDING, State.TRIGGERED):
             raise WrongStateError
-        if self.mode is mode and self.state in (State.ARMED, State.ARMING):
+        if self.is_set(mode):
             return []
         if not force:
             open_, offline = self.blockers(mode)
@@ -212,7 +222,7 @@ class Engine:
         self.triggered_by = None
         self._motion.clear()
         self.secured.clear()
-        if delay := self._exit_delay(mode):
+        if exit_delay and (delay := self._exit_delay(mode)):
             self.state = State.ARMING
             self.deadline = now + delay
             return [Event(Kind.ARMING, by=by)]
@@ -239,8 +249,8 @@ class Engine:
 
     def update(self, entity_id: str, status: Status, now: float) -> list[Event]:
         """Take a sensor reading."""
-        zone = self.zones.get(entity_id)
-        if zone is None:
+        sensor = self.sensors.get(entity_id)
+        if sensor is None:
             return []
         # Settle anything that was already due before judging this reading.
         events = self.tick(now)
@@ -249,7 +259,7 @@ class Engine:
         if status is before:
             return events
 
-        if zone.role is Role.HAZARD:
+        if sensor.role is Role.HAZARD:
             if status is Status.OPEN:
                 events.append(Event(Kind.HAZARD, entity_id))
             elif status is Status.CLOSED and before is Status.OPEN:
@@ -259,18 +269,18 @@ class Engine:
         if self.state in (State.DISARMED, State.ARMING):
             return events
 
-        if zone.role is Role.VEHICLE:
+        if sensor.role is Role.VEHICLE:
             # Cloud-polled cars drop out often; only a real change counts.
             if status is Status.OPEN and before is Status.CLOSED:
                 events.append(Event(Kind.VEHICLE, entity_id))
             return events
 
-        if zone not in self.active():
+        if sensor not in self.active():
             return events
         if status is Status.CLOSED:
             self.secured.add(entity_id)
         elif status is Status.OPEN:
-            events.extend(self._opened(zone, before, now))
+            events.extend(self._opened(sensor, before, now))
         return events
 
     def tick(self, now: float) -> list[Event]:
@@ -299,7 +309,7 @@ class Engine:
             for z in self.active()
             if self.status[z.entity_id] is Status.CLOSED
         }
-        return Event(kind, by=self.changed_by, zones=self.bypassed)
+        return Event(kind, by=self.changed_by, skipped=self.bypassed)
 
     def _trigger(self, entity_id: str | None, now: float, by: str | None) -> Event:
         previous = self.state
@@ -314,24 +324,24 @@ class Engine:
             self.changed_by = by
         return Event(Kind.TRIGGERED, entity_id, by=by, previous=previous)
 
-    def _opened(self, zone: Zone, before: Status, now: float) -> list[Event]:
-        entity_id = zone.entity_id
-        if zone.role is Role.INTERIOR and before is Status.UNKNOWN:
+    def _opened(self, sensor: Sensor, before: Status, now: float) -> list[Event]:
+        entity_id = sensor.entity_id
+        if sensor.role is Role.INTERIOR and before is Status.UNKNOWN:
             # A motion sensor reconnecting mid-detection proves nothing.
             return []
         if self.state is State.TRIGGERED:
             return [Event(Kind.ACTIVITY, entity_id)]
         if entity_id not in self.secured:
-            if zone.role in SHELL and before is Status.UNKNOWN:
+            if sensor.role in SHELL and before is Status.UNKNOWN:
                 return [Event(Kind.LATE_OPEN, entity_id)]
             return []
 
-        if zone.role is Role.PERIMETER:
+        if sensor.role is Role.PERIMETER:
             return [self._trigger(entity_id, now, None)]
         if self.state is State.PENDING:
             return []  # walking in towards the keypad
         assert self.mode is not None
-        if zone.role is Role.ENTRY:
+        if sensor.role is Role.ENTRY:
             delay = self.settings.entry_delay.get(self.mode, 0)
             if delay <= 0:
                 return [self._trigger(entity_id, now, None)]
@@ -345,8 +355,8 @@ class Engine:
             return [self._trigger(entity_id, now, None)]
         cutoff = now - self.settings.confirm_window
         self._motion = {g: t for g, t in self._motion.items() if t >= cutoff}
-        others = self._motion.keys() - {zone.group}
-        self._motion[zone.group] = now
+        others = self._motion.keys() - {sensor.group}
+        self._motion[sensor.group] = now
         if others:
             return [self._trigger(entity_id, now, None)]
         return [Event(Kind.UNCONFIRMED, entity_id)]
@@ -375,4 +385,4 @@ class Engine:
         self.deadline = data.get("deadline")
         self.changed_by = data.get("changed_by")
         self.triggered_by = data.get("triggered_by")
-        self.secured = set(data.get("secured", ())) & self.zones.keys()
+        self.secured = set(data.get("secured", ())) & self.sensors.keys()
