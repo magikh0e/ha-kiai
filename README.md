@@ -74,7 +74,7 @@ The Monitor screen switches to the camera nearest whatever just tripped:
 The [setup guide](docs/setup.md) walks through each screen and has the
 [dashboard](docs/dashboard.yaml) shown above.
 
-The [wiki pages](wiki/Home.md) go further: sensor roles, automations and troubleshooting.
+The [wiki](https://github.com/magikh0e/ha-kiai/wiki) goes further: sensor roles, automations and troubleshooting.
 Ask questions in [Discussions](https://github.com/magikh0e/ha-kiai/discussions).
 
 ## Going live

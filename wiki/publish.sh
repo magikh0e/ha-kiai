@@ -8,10 +8,14 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 git clone -q "https://github.com/$repo.wiki.git" "$out"
 for page in *.md; do
-    # Wiki links have no .md, and pictures need a full address.
+    # Wiki links have no .md, and pictures are copied into the wiki.
     sed -E -e "s#\]\(([A-Za-z-]+)\.md\)#](\1)#g" \
-        -e "s#\.\./docs/images/#https://raw.githubusercontent.com/$repo/main/docs/images/#g" \
+        -e "s#\.\./docs/images/#images/#g" \
         "$page" >"$out/$page"
+done
+mkdir -p "$out/images"
+for picture in $(sed -nE 's#.*\(\.\./docs/images/([^)]+)\).*#\1#p' *.md | sort -u); do
+    cp "../docs/images/$picture" "$out/images/"
 done
 cd "$out"
 git add -A
