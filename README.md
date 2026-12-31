@@ -23,7 +23,7 @@ camera entities you already have into an alarm, set up entirely in the UI.
 
 The Monitor screen switches to the camera nearest whatever just tripped:
 
-![The Monitor screen showing the lab camera after the lab door set off the alarm](docs/images/monitor.png)
+![The Monitor screen showing the lab camera after lab motion set off the alarm](docs/images/monitor.png)
 
 <details>
 <summary>More screenshots</summary>
@@ -83,6 +83,17 @@ The [setup guide](docs/setup.md) walks through each screen and has the
 The [wiki](https://github.com/magikh0e/ha-kiai/wiki) goes further: zones, sensor roles,
 automations and troubleshooting. Ask questions in [Discussions](https://github.com/magikh0e/ha-kiai/discussions).
 
+## Status
+
+Kiaʻi is new. It has automated tests and a demo home, but few hours in real houses, so keep
+test mode on until you trust it and don't make it your only protection yet.
+
+- Needs Home Assistant **2026.10** or later.
+- Sirens have only been tried with simulated devices. Test yours before you rely on it.
+- Zones are the newest part and have mostly run in the demo home.
+
+Found a security hole? Please report it privately: see the [security policy](SECURITY.md).
+
 ## Going live
 
 Kiaʻi starts in **test mode**: alerts go to your phones marked **TEST**, as normal
@@ -91,18 +102,25 @@ sirens or cameras are used.
 
 1. Run each output once with the `kiai.test_output` action. It works in test mode.
 2. Arm, open doors, and walk around for a few days. Watch **Last event**.
-3. Turn off **Test mode**. It can only be changed while everything is disarmed.
+3. Turn off **Test mode**. You need at least one phone, light, speaker or siren first, and
+   everything has to be disarmed.
+
+Once you have PINs, turning test mode back on takes one that works in every zone. The switch
+can't ask for it, so use the `kiai.set_test_mode` action.
 
 ## Entities and actions
 
-- `alarm_control_panel.kiai`: attributes `mode`, `triggered_by`, `not_protected`.
+- `alarm_control_panel.kiai`: attributes `mode`, `triggered_by`, `not_protected`, and `until`
+  while a delay is running.
 - `alarm_control_panel.kiai_<zone>`: one for each zone, with the same attributes.
 - `binary_sensor.kiai_ready_to_arm`, `_problem`, `_hazard`
+- `sensor.kiai_countdown`: when the exit or entry delay runs out
 - `sensor.kiai_last_event`: the last 20 events in `history`
 - `switch.kiai_test_mode`
 - `camera.kiai_live_view`, if you picked any cameras: attributes `source` (the camera on
   screen), `sensor` and `since`.
-- `kiai.arm` with `mode`, `panel`, `code` and `force`; `kiai.test_output`
+- `kiai.arm` with `mode`, `panel`, `code` and `force`; `kiai.test_output` (administrators);
+  `kiai.set_test_mode` with `enabled` and `code`
 - Every event also fires `kiai_event` for your own automations.
 
 `alarm_control_panel.alarm_trigger` is a panic button and never asks for a PIN.
@@ -114,8 +132,14 @@ sirens or cameras are used.
   armed and you are told what it is.
 - With one interior sensor, turn off movement confirmation. Otherwise movement alone will
   only ever alert you.
-- PINs are salted and hashed, but a short PIN can be guessed by anyone holding your
-  backup. PINs do not stop a Home Assistant administrator.
+- PINs protect the alarm panel, not Home Assistant. Anyone who can sign in can switch a
+  siren or camera off directly, and an administrator can change anything. Give guests and
+  wall tablets their own account without administrator rights.
+- Use a PIN of six digits or more. Kiaʻi stores PINs hashed, but Home Assistant's own
+  database and backups record each PIN as it is typed. See
+  [PINs in the database](docs/setup.md#pins-in-the-database).
+- Pressing panic while armed, or while leaving, does not disarm. The alarm arms itself again
+  when it times out.
 - If you unplug a camera on purpose, add it to **Cameras you sometimes unplug** as well.
   It is not reported as offline, and is used again whenever it is plugged in. There are no
   pictures from it while it is unplugged.
@@ -124,7 +148,8 @@ sirens or cameras are used.
   about once a second, and says "No picture" when a camera is off or not answering.
 - Snapshots are stored in `/config/kiai_evidence`, not in the public `www` folder.
   They are included in backups and expire after 14 days by default. Links sent to phones
-  work for 24 hours.
+  work for 24 hours, or until Home Assistant restarts. Removing Kiaʻi leaves the pictures
+  behind, so delete that folder yourself.
 
 ## Development
 

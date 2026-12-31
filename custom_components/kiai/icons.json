@@ -4,11 +4,12 @@
       "ready": { "default": "mdi:shield-alert-outline", "state": { "on": "mdi:shield-check-outline" } }
     },
     "camera": { "live_view": { "default": "mdi:cctv" } },
-    "sensor": { "last_event": { "default": "mdi:shield-search" } },
+    "sensor": { "countdown": { "default": "mdi:timer-sand" }, "last_event": { "default": "mdi:shield-search" } },
     "switch": { "test_mode": { "default": "mdi:test-tube" } }
   },
   "services": {
     "arm": { "service": "mdi:shield-lock" },
+    "set_test_mode": { "service": "mdi:test-tube" },
     "test_output": { "service": "mdi:bullhorn-outline" }
   }
 }

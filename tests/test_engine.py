@@ -220,12 +220,12 @@ def test_panic():
     assert kinds(engine.tick(300)) == [Kind.DISARMED]
 
 
-def test_panic_while_leaving_does_not_arm_afterwards():
+def test_panic_while_leaving_cannot_disarm():
     engine = make()
     engine.arm(Mode.AWAY, 0)
     engine.panic(5)
-    engine.tick(305)
-    assert engine.state is State.DISARMED
+    assert kinds(engine.tick(305)) == [Kind.REARMED]
+    assert engine.mode is Mode.AWAY
 
 
 def test_overdue_deadline_settles_before_new_reading():

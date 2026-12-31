@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Mapping
 from typing import Any
@@ -11,7 +12,7 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
-    OptionsFlowWithReload,
+    OptionsFlow,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
@@ -107,12 +108,17 @@ def _pick(options: list[tuple[str, str]], *, multiple: bool = False) -> Any:
     )
 
 
-def _new_id(name: str, zones: list[dict[str, Any]]) -> str:
-    """Return an id for a new zone, or nothing if the name has no letters."""
+def _new_id(name: str, zones: list[dict[str, Any]], codes: list[Any]) -> str:
+    """Return an id for a new zone, or nothing if the name has no letters.
+
+    Ids that a PIN is still limited to are not used again: that PIN was for a
+    zone that is gone.
+    """
     base = slugify(name.replace("\N{MODIFIER LETTER TURNED COMMA}", ""), separator="_")
     if not base or base == "unknown":
         return ""
     used = {zone["id"] for zone in zones} | {c.MAIN}
+    used |= {zone_id for code in codes for zone_id in code.get("zones", ())}
     number = 1
     while (found := base if number == 1 else f"{base}_{number}") in used:
         number += 1
@@ -169,8 +175,8 @@ class KiaiConfigFlow(ConfigFlow, domain=c.DOMAIN):
         )
 
 
-class KiaiOptionsFlow(OptionsFlowWithReload):
-    """Options, split into small screens."""
+class KiaiOptionsFlow(OptionsFlow):
+    """Options, split into small screens. Each one saves and returns to its menu."""
 
     _zone: dict[str, Any] | None = None  # the zone being edited
 
@@ -178,10 +184,19 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
     def _current(self) -> dict[str, Any]:
         return {**c.DEFAULTS, **self.config_entry.options}
 
-    def _save(self, changes: Mapping[str, Any]) -> ConfigFlowResult:
-        return self.async_create_entry(data={**self.config_entry.options, **changes})
+    async def _save(self, changes: Mapping[str, Any], menu: str) -> ConfigFlowResult:
+        entry, entries = self.config_entry, self.hass.config_entries
+        if entries.async_update_entry(entry, options={**entry.options, **changes}):
+            entries.async_schedule_reload(entry.entry_id)
+        self._zone = None
+        menus = {
+            "init": self.async_step_init,
+            "zones": self.async_step_zones,
+            "codes": self.async_step_codes,
+        }
+        return await menus[menu]()
 
-    def _form(
+    async def _form(
         self,
         step: str,
         fields: dict[str, Any],
@@ -191,7 +206,7 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
         if user_input is not None and not errors:
             # A cleared field is simply missing, so fall back to "empty".
             empty = {key: [] if c.DEFAULTS[key] == [] else None for key in fields}
-            return self._save({**empty, **user_input})
+            return await self._save({**empty, **user_input}, "init")
         schema = vol.Schema(
             {
                 (
@@ -214,20 +229,50 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show the menu."""
-        menu = ["sensors", "timing", "cameras", "responses", "presence", "health"]
-        menu.append("add_zone")
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=[
+                "sensors",
+                "zones",
+                "codes",
+                "timing",
+                "responses",
+                "cameras",
+                "presence",
+                "health",
+                "done",
+            ],
+        )
+
+    async def async_step_done(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Close. Everything has been saved already."""
+        return self.async_create_entry(data=dict(self.config_entry.options))
+
+    async def async_step_zones(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the zone menu."""
+        menu = ["add_zone"]
         if self._current[c.CONF_ZONES]:
             menu += ["edit_zone", "remove_zone"]
-        menu.append("add_code")
+        return self.async_show_menu(step_id="zones", menu_options=[*menu, "init"])
+
+    async def async_step_codes(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the PIN menu."""
+        menu = ["add_code"]
         if self._current[c.CONF_CODES]:
             menu.append("remove_code")
-        return self.async_show_menu(step_id="init", menu_options=menu)
+        return self.async_show_menu(step_id="codes", menu_options=[*menu, "init"])
 
     async def async_step_sensors(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Reassign sensors."""
-        return self._form(
+        return await self._form(
             "sensors",
             {key: _entities("binary_sensor") for key in c.CONF_ROLES.values()},
             user_input,
@@ -238,7 +283,7 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Delays and arming rules."""
-        return self._form(
+        return await self._form(
             "timing",
             {
                 c.CONF_EXIT_DELAY: _number(0, 300, "s"),
@@ -258,7 +303,7 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Evidence and privacy."""
-        return self._form(
+        return await self._form(
             "cameras",
             {
                 c.CONF_CAMERAS: _entities("camera"),
@@ -280,12 +325,19 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
             if name.startswith("mobile_app_")
         }
         phones |= set(self._current[c.CONF_NOTIFY])
-        return self._form(
+        errors = {}
+        if user_input and (path := user_input.get(c.CONF_DASHBOARD)):
+            # A path on this Home Assistant, never another site.
+            user_input[c.CONF_DASHBOARD] = path = path.strip()
+            if not re.fullmatch(r"/[\w-][\w/?=&.-]*", path):
+                errors[c.CONF_DASHBOARD] = "bad_path"
+        return await self._form(
             "responses",
             {
                 c.CONF_NOTIFY: sel.SelectSelector(
                     sel.SelectSelectorConfig(options=sorted(phones), multiple=True)
                 ),
+                c.CONF_DASHBOARD: sel.TextSelector(),
                 c.CONF_TTS: _entities("tts", multiple=False),
                 c.CONF_SPEAKERS: _entities("media_player"),
                 c.CONF_SATELLITES: _entities("assist_satellite"),
@@ -296,13 +348,14 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
                 c.CONF_SIREN_DELAY: _number(0, 300, "s"),
             },
             user_input,
+            errors,
         )
 
     async def async_step_presence(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """What to do when everyone leaves."""
-        return self._form(
+        return await self._form(
             "presence",
             {
                 c.CONF_PERSONS: _entities("person"),
@@ -321,7 +374,7 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """When to warn about devices."""
-        return self._form(
+        return await self._form(
             "health",
             {
                 c.CONF_OFFLINE_MINUTES: _number(1, 1440, "min"),
@@ -378,7 +431,9 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
                 **user_input,
                 "name": name,
                 # Kept when renamed, so the panel stays the same entity.
-                "id": self._zone["id"] if self._zone else _new_id(name, zones),
+                "id": self._zone["id"]
+                if self._zone
+                else _new_id(name, zones, self._current[c.CONF_CODES]),
             }
             errors = self._zone_errors(zone)
             if not errors:
@@ -386,7 +441,7 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
                     zones = [zone if z["id"] == zone["id"] else z for z in zones]
                 else:
                     zones = [*zones, zone]
-                return self._save({c.CONF_ZONES: zones})
+                return await self._save({c.CONF_ZONES: zones}, "zones")
         follow = [c.STAY, *(mode.value for mode in Mode)]
         schema = vol.Schema(
             {
@@ -419,7 +474,8 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
         zones = self._current[c.CONF_ZONES]
         if user_input is not None:
             gone = set(user_input["zones"])
-            return self._save({c.CONF_ZONES: [z for z in zones if z["id"] not in gone]})
+            left = [z for z in zones if z["id"] not in gone]
+            return await self._save({c.CONF_ZONES: left}, "zones")
         options = [(z["id"], z["name"]) for z in zones]
         return self.async_show_form(
             step_id="remove_zone",
@@ -450,7 +506,7 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
                 code = await self.hass.async_add_executor_job(
                     make_code, name, pin, limits
                 )
-                return self._save({c.CONF_CODES: [*codes, code]})
+                return await self._save({c.CONF_CODES: [*codes, code]}, "codes")
         fields: dict[Any, Any] = {
             vol.Required("name"): sel.TextSelector(),
             vol.Required("pin"): sel.TextSelector(
@@ -482,7 +538,7 @@ class KiaiOptionsFlow(OptionsFlowWithReload):
             if left and all(x.get("zones") for x in left):
                 errors["base"] = "keep_full_pin"
             else:
-                return self._save({c.CONF_CODES: left})
+                return await self._save({c.CONF_CODES: left}, "codes")
         return self.async_show_form(
             step_id="remove_code",
             data_schema=vol.Schema(

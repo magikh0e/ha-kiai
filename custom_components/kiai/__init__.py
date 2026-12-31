@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import voluptuous as vol
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
@@ -32,6 +33,9 @@ ARM_SCHEMA = vol.Schema(
         vol.Optional("panel"): cv.entity_id,
     }
 )
+TEST_MODE_SCHEMA = vol.Schema(
+    {vol.Required("enabled"): cv.boolean, vol.Optional("code"): cv.string}
+)
 TEST_SCHEMA = vol.Schema(
     {vol.Required("output"): vol.In(["phones", "voice", "lights", "siren"])}
 )
@@ -55,8 +59,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         user = await hass.auth.async_get_user(call.context.user_id)
         return user.name if user else None
 
+    async def check(call: ServiceCall, entity_id: str) -> None:
+        """Hold these actions to what the user may do with the entity itself."""
+        if not call.context.user_id:
+            return
+        user = await hass.auth.async_get_user(call.context.user_id)
+        if not user or not user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            raise Unauthorized(context=call.context, entity_id=entity_id)
+
     async def arm(call: ServiceCall) -> None:
         kiai, zone = hub(), None
+        await check(call, call.data.get("panel") or "alarm_control_panel.kiai")
         if (panel := call.data.get("panel")) and not (
             zone := zone_of_panel(hass, kiai, panel)
         ):
@@ -69,11 +82,25 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             force=call.data["force"],
             by=await who(call),
             zone=zone,
+            source=call.context.user_id,
         )
 
     async def test_output(call: ServiceCall) -> None:
+        if call.context.user_id:
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if not user or not user.is_admin:
+                raise Unauthorized(context=call.context)
         await hub().responder.async_test(call.data["output"])
 
+    async def set_test_mode(call: ServiceCall) -> None:
+        await check(call, "switch.kiai_test_mode")
+        await hub().async_change_test_mode(
+            call.data["enabled"], call.data.get("code"), call.context.user_id
+        )
+
+    hass.services.async_register(
+        DOMAIN, "set_test_mode", set_test_mode, TEST_MODE_SCHEMA
+    )
     hass.services.async_register(DOMAIN, "arm", arm, ARM_SCHEMA)
     hass.services.async_register(DOMAIN, "test_output", test_output, TEST_SCHEMA)
     return True

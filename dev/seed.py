@@ -139,6 +139,7 @@ FOLLOW = {
 }
 RESPONSES = {
     "notify": ["mobile_app_demo_phone"],
+    "dashboard": "/kiai-security",
     "lights": ["light.living_room_lamp", "light.lanai_lights"],
     "sirens": ["switch.hallway_siren"],
     "alarm_volume": 80,
@@ -188,9 +189,11 @@ async def main() -> None:
         async def fill(page, values):
             flow = await post(options, {"handler": done["result"]["entry_id"]}, **auth)
             step = f"{options}/{flow['flow_id']}"
+            if page == "add_zone":
+                await post(step, {"next_step_id": "zones"}, **auth)
             await post(step, {"next_step_id": page}, **auth)
             result = await post(step, values, **auth)
-            if result["type"] != "create_entry":
+            if result["type"] != "menu":
                 raise SystemExit(json.dumps(result.get("errors")))
 
         await fill("responses", RESPONSES)

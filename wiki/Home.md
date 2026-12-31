@@ -6,7 +6,7 @@ Kiaʻi turns the door, motion, leak and camera entities you already have in Home
 into an alarm. The [README](https://github.com/magikh0e/ha-kiai#readme) is the short
 version. This is the longer guide.
 
-![The Monitor screen after the lab door set off the alarm](../docs/images/monitor.png)
+![The Monitor screen after lab motion set off the alarm](../docs/images/monitor.png)
 
 > **Kiaʻi alerts you, not a monitoring center.** It stops working if Home Assistant
 > loses power, and phone alerts need internet. It does not replace smoke or CO alarms.

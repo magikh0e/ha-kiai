@@ -21,7 +21,7 @@ Use the gear icon on the Kiaʻi page. I'd do it in this order:
 2. **Cameras and privacy**, if you have cameras. Set their areas too, see
    [Cameras and Live View](Cameras-and-Live-View.md).
 3. **Delays and arming:** the defaults are 30 seconds to leave and 20 to disarm.
-4. **Add a PIN** for each person. Once there is one, disarming always needs one.
+4. **PINs:** add one for each person, six digits or more. Once there is one, disarming always needs one.
 5. **Device health** and **When everyone leaves**, if you want them.
 
 ## Test, then go live
@@ -32,5 +32,6 @@ nothing sounds, flashes or takes snapshots.
 1. Run the `kiai.test_output` action once for each output you use. It works in test mode.
    The siren sounds for about two seconds and lights flash red three times.
 2. Live with it for a few days. Arm it, open doors, walk around, and read the activity log.
-3. Disarm, then turn **Test mode** off.
+3. Disarm, then turn **Test mode** off. If you have PINs, turning it back on takes the
+   `kiai.set_test_mode` action and a PIN that works in every zone.
 4. Tell everyone in the house, then set it off once for real.

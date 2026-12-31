@@ -16,6 +16,9 @@ from typing import Any
 ITERATIONS = 100_000
 MAX_FAILURES = 5
 LOCKOUT_SECONDS = 60
+MAX_LOCKOUT = 3600
+FAILURE_WINDOW = 3600
+STRIKE_MEMORY = 86400
 
 
 def _digest(pin: str, salt: str) -> str:
@@ -46,25 +49,32 @@ def match_code(codes: Iterable[Mapping[str, Any]], pin: str) -> str | None:
 
 
 class Lockout:
-    """Refuse codes for a while after repeated wrong ones."""
+    """Refuse codes for a while after repeated wrong ones.
+
+    Each user has their own, so nobody can lock someone else out by guessing.
+    A right code does not wipe the slate: a guest with a PIN of their own could
+    otherwise keep guessing someone else's. Every further lockout lasts longer.
+    """
 
     def __init__(self) -> None:
-        self._failures = 0
-        self._until = 0.0
+        self._failures: dict[str, list[float]] = {}
+        self._until: dict[str, float] = {}
+        self._strikes: dict[str, int] = {}
 
-    def locked(self, now: float) -> bool:
-        """Return True while codes are refused."""
-        return now < self._until
+    def locked(self, source: str, now: float) -> bool:
+        """Return True while this user's codes are refused."""
+        return now < self._until.get(source, 0)
 
-    def failed(self, now: float) -> bool:
+    def failed(self, source: str, now: float) -> bool:
         """Record a wrong code. Returns True when this one starts a lockout."""
-        self._failures += 1
-        if self._failures < MAX_FAILURES:
+        if now - self._until.get(source, now) > STRIKE_MEMORY:
+            self._strikes.pop(source, None)
+        recent = [t for t in self._failures.get(source, ()) if now - t < FAILURE_WINDOW]
+        self._failures[source] = [*recent, now]
+        if len(recent) + 1 < MAX_FAILURES:
             return False
-        self._failures = 0
-        self._until = now + LOCKOUT_SECONDS
+        strikes = self._strikes.get(source, 0)
+        self._strikes[source] = strikes + 1
+        self._failures[source] = []
+        self._until[source] = now + min(LOCKOUT_SECONDS * 2**strikes, MAX_LOCKOUT)
         return True
-
-    def succeeded(self) -> None:
-        """Forget earlier failures."""
-        self._failures = 0

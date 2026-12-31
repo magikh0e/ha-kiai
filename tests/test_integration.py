@@ -129,6 +129,7 @@ async def test_name_and_entity_ids(hass: HomeAssistant, calls) -> None:
         "binary_sensor.kiai_hazard",
         "binary_sensor.kiai_problem",
         "binary_sensor.kiai_ready_to_arm",
+        "sensor.kiai_countdown",
         "sensor.kiai_last_event",
         "switch.kiai_test_mode",
     }
@@ -148,7 +149,7 @@ async def test_every_options_screen_saves(hass: HomeAssistant, calls) -> None:
             if k.description and k.description.get("suggested_value") is not None
         }
         result = await flow.async_configure(result["flow_id"], shown)
-        assert result["type"] is FlowResultType.CREATE_ENTRY, (step, result)
+        assert result["type"] is FlowResultType.MENU, (step, result)
         await hass.async_block_till_done()
         assert {**c.DEFAULTS, **entry.options} == before, step
         assert entry.state is ConfigEntryState.LOADED
@@ -161,6 +162,9 @@ async def test_pin_screens_and_disarm(hass: HomeAssistant, calls) -> None:
     async def add(name, pin):
         result = await flow.async_init(entry.entry_id)
         result = await flow.async_configure(
+            result["flow_id"], {"next_step_id": "codes"}
+        )
+        result = await flow.async_configure(
             result["flow_id"], {"next_step_id": "add_code"}
         )
         result = await flow.async_configure(
@@ -170,7 +174,7 @@ async def test_pin_screens_and_disarm(hass: HomeAssistant, calls) -> None:
         return result
 
     assert (await add("A", "12a4"))["errors"] == {"pin": "bad_pin"}
-    assert (await add("A", "1234"))["type"] is FlowResultType.CREATE_ENTRY
+    assert (await add("A", "1234"))["type"] is FlowResultType.MENU
     assert (await add("B", "1234"))["errors"] == {"pin": "pin_in_use"}
     assert "1234" not in str(entry.options)
 
@@ -214,12 +218,15 @@ async def test_full_break_in(hass: HomeAssistant, calls, freezer) -> None:
     assert state(hass) == "pending"
     assert calls["tts.speak"]
     assert not calls["siren.turn_on"]
-    assert not calls["notify.mobile_app_phone"]
+    warning = calls["notify.mobile_app_phone"][0].data
+    assert warning["title"] == "Disarm now"
+    assert "sound" not in warning["data"]["push"]  # not critical yet
 
     await forward(hass, freezer, 21)
     assert state(hass) == "triggered"
-    push = calls["notify.mobile_app_phone"][0].data
+    push = calls["notify.mobile_app_phone"][1].data
     assert push["title"] == "ALARM"
+    assert push["data"]["tag"] == warning["data"]["tag"]  # takes its place
     assert push["data"]["push"]["sound"]["critical"] == 1
     assert calls["siren.turn_on"]
     assert calls["light.turn_on"][0].data["rgb_color"] == [255, 0, 0]
@@ -231,6 +238,57 @@ async def test_full_break_in(hass: HomeAssistant, calls, freezer) -> None:
     assert calls["siren.turn_off"]
     assert calls["scene.turn_on"]
     assert calls["media_player.volume_set"][-1].data["volume_level"] == 0.3
+
+
+async def test_coming_home(hass: HomeAssistant, calls, freezer) -> None:
+    await setup(hass, **OUTPUTS, dashboard="/kiai-security")
+    await do(hass, "alarm_arm_away")
+    end = dt_util.parse_datetime(state(hass, "sensor.kiai_countdown"))
+    assert end == hass.states.get(PANEL).attributes["until"].replace(microsecond=0)
+    assert 28 <= (end - dt_util.utcnow()).total_seconds() <= 30
+    await forward(hass, freezer, 31)
+    assert state(hass, "sensor.kiai_countdown") == "unknown"
+    await change(hass, FRONT, "on")
+    end = dt_util.parse_datetime(state(hass, "sensor.kiai_countdown"))
+    assert 18 <= (end - dt_util.utcnow()).total_seconds() <= 20
+    warning = calls["notify.mobile_app_phone"][-1].data["data"]
+    assert warning["url"] == warning["clickAction"] == "/kiai-security"
+    await do(hass, "alarm_disarm")
+    cleared = calls["notify.mobile_app_phone"][-1].data
+    assert cleared["message"] == "clear_notification"
+    assert cleared["data"]["tag"] == warning["tag"]
+    assert state(hass, "sensor.kiai_countdown") == "unknown"
+
+
+async def test_cannot_go_live_without_alerts(hass: HomeAssistant, calls) -> None:
+    entry = await setup(hass, live=False)
+    with pytest.raises(ServiceValidationError) as err:
+        await entry.runtime_data.async_change_test_mode(False)
+    assert err.value.translation_key == "no_outputs"
+    assert entry.runtime_data.test_mode
+
+
+async def test_alerts_only_open_this_home_assistant(hass, calls) -> None:
+    entry = await setup(hass, live=False, **OUTPUTS)
+    flow = hass.config_entries.options
+    shown = {
+        **{key: value for key, value in OUTPUTS.items()},
+        c.CONF_ALARM_VOLUME: 80,
+    }
+    for path, fine in (
+        ("https://evil.example", False),
+        ("//evil.example", False),
+        ("javascript:x", False),
+        ("/kiai-security/home", True),
+    ):
+        result = await flow.async_init(entry.entry_id)
+        result = await flow.async_configure(
+            result["flow_id"], {"next_step_id": "responses"}
+        )
+        result = await flow.async_configure(
+            result["flow_id"], {**shown, "dashboard": path}
+        )
+        assert (result["type"] is FlowResultType.MENU) == fine, path
 
 
 async def test_test_mode_only_sends_marked_alerts(
@@ -621,7 +679,7 @@ async def test_settings_saved_during_a_reload_apply(hass: HomeAssistant, calls) 
         flow = await flows.async_init(entry.entry_id)
         await flows.async_configure(flow["flow_id"], {"next_step_id": page})
         result = await flows.async_configure(flow["flow_id"], values)
-        assert result["type"] is FlowResultType.CREATE_ENTRY
+        assert result["type"] is FlowResultType.MENU
 
     health = {"offline_minutes": 99, "low_battery": 15}
     cameras = {"cameras": ["camera.kitchen"], "retention_days": 7}

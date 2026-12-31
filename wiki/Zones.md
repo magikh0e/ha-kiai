@@ -27,7 +27,7 @@ disarm only the lab. It stays disarmed until you arm it or change the house to a
 ## Set one up
 
 1. Put the building's sensors and cameras in the right **area**, under **Settings → Areas**.
-2. In Kiaʻi's options, choose **Add a zone**. Pick its areas and how it follows the house.
+2. In Kiaʻi's options, choose **Zones**, then **Add a zone**. Pick its areas and how it follows the house.
 3. Make the door you walk in through an **entry door**, so you have time to disarm.
 4. Arm the house in test mode, walk into the building, and check which alert you get.
 
@@ -40,7 +40,7 @@ often has only one motion sensor. Turn it on if there are two or more.
 ## Good to know
 
 - **Arming the house is all or nothing.** If a zone that follows it has something open,
-  nothing is armed and the message says where. **Force** skips it as usual.
+  nothing is armed and the message says where. The **anyway** buttons skip it as usual.
 - **Every zone has its own delays running.** Disarming one never silences an alarm in another.
 - **Alerts say where**, such as "Alarm in Lab: Lab motion". Two alarms are two notifications.
 - **Phones, sirens, lights and speakers are shared** by all zones.
@@ -55,4 +55,5 @@ When you add a PIN you can limit it to some zones, for someone who only needs th
 first PIN has to work everywhere, so someone can always disarm the whole property.
 
 A limited PIN can't get around this through the house. If it disarms the house, or changes
-its mode, zones it doesn't work in stay armed.
+its mode, zones it doesn't work in stay as they are. The same goes for arming the house
+without a PIN: zones that are already armed don't change.

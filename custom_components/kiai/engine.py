@@ -156,8 +156,13 @@ class Engine:
     @property
     def bypassed(self) -> tuple[str, ...]:
         """Doors and windows that are not protected right now."""
-        if self.state in (State.DISARMED, State.ARMING):
+        if self.state is State.DISARMED or self.mode is None:
             return ()
+        if self.state is State.ARMING:
+            open_, offline = self.blockers(self.mode)
+            return open_ + tuple(
+                e for e in offline if self.sensors[e].role is not Role.INTERIOR
+            )
         return tuple(
             z.entity_id
             for z in self.active()
@@ -313,10 +318,8 @@ class Engine:
 
     def _trigger(self, entity_id: str | None, now: float, by: str | None) -> Event:
         previous = self.state
-        if previous is State.ARMING:
-            # Panic while leaving. The exit never completed, so end disarmed
-            # rather than arming around whoever pressed it.
-            self.mode = None
+        # Panic while leaving keeps the mode, so the alarm arms again when it
+        # times out. Ending disarmed would be a way around the PIN.
         self.state = State.TRIGGERED
         self.deadline = now + self.settings.trigger_time
         self.triggered_by = entity_id

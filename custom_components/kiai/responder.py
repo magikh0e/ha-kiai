@@ -11,6 +11,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.components.camera import CameraEntityFeature
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 
 from . import const as c
 from .engine import Event, Kind, State
@@ -54,6 +55,11 @@ class Responder:
         try:
             async with asyncio.timeout(CALL_TIMEOUT):
                 await self.hass.services.async_call(domain, service, data, True)
+        except asyncio.CancelledError:
+            if (task := asyncio.current_task()) and task.cancelling():
+                raise  # we are being stopped, not the device
+            _LOGGER.error("%s.%s was cancelled", domain, service)
+            return False
         except Exception as err:  # noqa: BLE001 - nothing may stop the alarm
             _LOGGER.error("%s.%s failed: %r", domain, service, err)
             return False
@@ -73,7 +79,7 @@ class Responder:
 
     @callback
     def _pretend(
-        self, title: str, message: str, tag: str, *, push: bool = True
+        self, title: str, message: str, tag: str, level: str = "normal"
     ) -> None:
         """Report instead of acting. Phones get it too, plainly marked."""
         persistent_notification.async_create(
@@ -82,9 +88,10 @@ class Responder:
             title=f"Kiaʻi test: {title}",
             notification_id=f"kiai_test_{title}",
         )
-        if push:
-            # Never critical: a test must not break through silent mode.
-            self._spawn(self._push(f"TEST: {title}", message, tag=f"test_{tag}"))
+        # Never critical: a test must not break through silent mode.
+        self._spawn(
+            self._push(f"TEST: {title}", message, tag=f"test_{tag}", level=level)
+        )
 
     # ---- phones ----------------------------------------------------------
 
@@ -100,6 +107,9 @@ class Responder:
     ) -> None:
         """Send to every phone. `level` is normal, high or critical."""
         data: dict[str, Any] = {"tag": f"kiai_{tag}"}
+        if dashboard := self._o[c.CONF_DASHBOARD]:
+            # Tapping the alert opens the panel. iPhones read `url`.
+            data |= {"url": dashboard, "clickAction": dashboard}
         if level != "normal":
             data |= {"ttl": 0, "priority": "high"}
         if quiet:
@@ -125,14 +135,40 @@ class Responder:
             )
         )
 
+    async def _clear(self, tag: str) -> None:
+        """Take back an alert that no longer matters."""
+        await asyncio.gather(
+            *(
+                self._call(
+                    "notify",
+                    service,
+                    {"message": "clear_notification", "data": {"tag": f"kiai_{tag}"}},
+                )
+                for service in self._o[c.CONF_NOTIFY]
+            )
+        )
+
     @callback
-    def notice(self, title: str, message: str) -> None:
-        """Send an ordinary notification."""
+    def state_lost(self) -> None:
+        """Warn that the alarm came back disarmed. Not held back by test mode."""
+        title, message = (
+            "Alarm state lost",
+            "Kiaʻi could not read its saved state, so it is disarmed. Check test "
+            "mode, then arm it again.",
+        )
+        persistent_notification.async_create(
+            self.hass, message, title=title, notification_id="kiai_state_lost"
+        )
+        self._spawn(self._push(title, message, tag="state_lost", level="high"))
+
+    @callback
+    def notice(self, title: str, message: str, *, level: str = "normal") -> None:
+        """Send a notification that is not about an intruder."""
         tag = title.lower().replace(" ", "_")
         if self.hub.test_mode:
             self._pretend(title, message, tag)
             return
-        self._spawn(self._push(title, message, tag=tag))
+        self._spawn(self._push(title, message, tag=tag, level=level))
 
     @callback
     def lockout(self) -> None:
@@ -166,6 +202,8 @@ class Responder:
         end = "" if zone.is_main else f"_{zone.id}"
         if event.kind in (Kind.TRIGGERED, Kind.ACTIVITY):
             return "ALARM", f"alarm{end}", "critical"
+        if event.kind is Kind.PENDING:
+            return "Disarm now", f"alarm{end}", "high"
         if event.kind is Kind.HAZARD:
             return "Hazard detected", f"hazard_{event.entity_id}", "critical"
         if event.kind is Kind.UNCONFIRMED:
@@ -192,6 +230,7 @@ class Responder:
         tell = (
             kind
             in (
+                Kind.PENDING,
                 Kind.TRIGGERED,
                 Kind.HAZARD,
                 Kind.UNCONFIRMED,
@@ -203,9 +242,16 @@ class Responder:
             or (kind is Kind.DISARMED and event.previous is State.TRIGGERED)
         )
         title, tag, level = self._alert(zone, event)
+        if kind is Kind.DISARMED and event.previous is State.PENDING:
+            # Home in time: "Disarm now" has been dealt with.
+            end = "" if zone.is_main else f"_{zone.id}"
+            test = "test_" if self.hub.test_mode else ""
+            self._spawn(self._clear(f"{test}alarm{end}"))
         if self.hub.test_mode:
-            if tell or kind is Kind.PENDING:
-                self._pretend(title, message, tag, push=bool(tell))
+            if tell:
+                # A leak or smoke is real, whatever the alarm is doing.
+                urgent = "high" if kind is Kind.HAZARD else "normal"
+                self._pretend(title, message, tag, urgent)
             return
         if tell:
             self._spawn(self._push(title, message, tag=tag, level=level))
@@ -420,6 +466,11 @@ class Responder:
 
     async def async_test(self, output: str) -> None:
         """Briefly run one output for real, even in test mode."""
+        if self.hub.sounding:
+            # The end of a test would silence the real thing.
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN, translation_key="alarm_active"
+            )
         if output == "phones":
             await self._push("Kiaʻi", "This is a test alert.", tag="test")
         elif output == "voice":

@@ -19,7 +19,7 @@ camera nearest the last sensor that tripped, whether the alarm is armed or not.
 ![The live view following the driveway gate](../docs/images/monitor-driveway.png)
 
 - If a sensor trips where there is no camera, the picture stays where it was.
-- It refreshes about once a second, so it is for watching, not smooth video.
+- It moves to the new camera at once, then refreshes about once a second, so it is for watching, not smooth video.
 - It says **No picture** when the camera is off, unplugged or not answering. It never
   freezes on an old picture.
 
@@ -29,7 +29,8 @@ When the alarm goes off, a door starts the entry delay, or movement is spotted, 
 takes three pictures from each camera, nearest first. None are taken in test mode.
 
 - They're stored in `/config/kiai_evidence`, not in the public `www` folder.
-- Links sent to phones work for 24 hours.
+- Links sent to phones work for 24 hours, or until Home Assistant restarts.
+- Removing Kiaʻi leaves them behind, so delete the folder yourself.
 - They're deleted after 14 days by default, and they are included in backups.
 - If you come home and disarm in time, the pictures of you are deleted.
 

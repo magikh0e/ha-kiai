@@ -47,6 +47,7 @@ CONF_CAMERA_POWER: Final = "camera_power"
 
 # Responses
 CONF_NOTIFY: Final = "notify"
+CONF_DASHBOARD: Final = "dashboard"
 CONF_TTS: Final = "tts_entity"
 CONF_SPEAKERS: Final = "speakers"
 CONF_SATELLITES: Final = "satellites"
@@ -108,6 +109,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     CONF_PRIVACY_SWITCHES: [],
     CONF_CAMERA_POWER: False,
     CONF_NOTIFY: [],
+    CONF_DASHBOARD: None,
     CONF_TTS: None,
     CONF_SPEAKERS: [],
     CONF_SATELLITES: [],

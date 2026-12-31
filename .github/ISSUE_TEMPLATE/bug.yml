@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in Kiaʻi doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public. Please don't post camera pictures, PINs, your address or your Home Assistant web address.** Found a security hole? [Report it privately](https://github.com/magikh0e/ha-kiai/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: events
+    attributes:
+      label: What Kiaʻi recorded
+      description: The last few lines under Activity, or the history of the Last event sensor. Change any names you want to keep private.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines
+      description: Lines mentioning kiai under Settings > System > Logs.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Kiaʻi version
+      placeholder: 0.4.0
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version
+      placeholder: 2026.12.4
+    validations:
+      required: true
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: I removed PINs, addresses, camera pictures and web addresses.
+          required: true

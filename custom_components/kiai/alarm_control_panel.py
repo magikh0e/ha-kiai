@@ -17,6 +17,7 @@ from homeassistant.components.alarm_control_panel import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_CODE_TO_ARM, CONF_CODES, DOMAIN
 from .engine import Mode, State
@@ -99,7 +100,10 @@ class Panel(KiaiEntity, AlarmControlPanelEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return details for dashboards and automations."""
         engine = self.zone.engine
+        waiting = engine.deadline and engine.state in (State.ARMING, State.PENDING)
         return {
+            # When the exit or entry delay runs out.
+            "until": dt_util.utc_from_timestamp(engine.deadline) if waiting else None,
             "mode": engine.mode,
             "triggered_by": engine.triggered_by,
             "not_protected": list(engine.bypassed),
@@ -107,31 +111,45 @@ class Panel(KiaiEntity, AlarmControlPanelEntity):
             "zone": self.zone.name if self.hub.split else None,
         }
 
+    @property
+    def _source(self) -> str | None:
+        return self._context.user_id if self._context else None
+
     async def _who(self) -> str | None:
-        user_id = self._context.user_id if self._context else None
+        user_id = self._source
         user = await self.hass.auth.async_get_user(user_id) if user_id else None
         return user.name if user else None
 
     async def async_alarm_disarm(self, code: str | None = None) -> None:
         """Disarm."""
-        await self.hub.async_disarm(code, await self._who(), self.zone)
+        await self.hub.async_disarm(code, await self._who(), self.zone, self._source)
 
     async def async_alarm_arm_home(self, code: str | None = None) -> None:
         """Arm with people inside."""
-        await self.hub.async_arm(Mode.HOME, code, by=await self._who(), zone=self.zone)
+        await self.hub.async_arm(
+            Mode.HOME, code, by=await self._who(), zone=self.zone, source=self._source
+        )
 
     async def async_alarm_arm_night(self, code: str | None = None) -> None:
         """Arm for the night."""
-        await self.hub.async_arm(Mode.NIGHT, code, by=await self._who(), zone=self.zone)
+        await self.hub.async_arm(
+            Mode.NIGHT, code, by=await self._who(), zone=self.zone, source=self._source
+        )
 
     async def async_alarm_arm_away(self, code: str | None = None) -> None:
         """Arm an empty house."""
-        await self.hub.async_arm(Mode.AWAY, code, by=await self._who(), zone=self.zone)
+        await self.hub.async_arm(
+            Mode.AWAY, code, by=await self._who(), zone=self.zone, source=self._source
+        )
 
     async def async_alarm_arm_vacation(self, code: str | None = None) -> None:
         """Arm for a longer absence."""
         await self.hub.async_arm(
-            Mode.VACATION, code, by=await self._who(), zone=self.zone
+            Mode.VACATION,
+            code,
+            by=await self._who(),
+            zone=self.zone,
+            source=self._source,
         )
 
     async def async_alarm_trigger(self, code: str | None = None) -> None:

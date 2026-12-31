@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 from itertools import cycle
 from pathlib import Path
 from typing import Any
 
-from homeassistant.components.camera import Camera, async_get_image
+from aiohttp import web
+from homeassistant.components.camera import (
+    Camera,
+    async_get_image,
+    async_get_still_stream,
+)
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import CONF_CAMERAS, LIVE_VIEW
@@ -37,6 +42,7 @@ class LiveView(KiaiEntity, Camera):
     """Shows the camera nearest the sensor that tripped last."""
 
     _attr_frame_interval = 1.0
+    _switch_check = 0.1  # seconds between looks at whether the camera changed
 
     def __init__(self, hub: Hub, blank: bytes) -> None:
         Camera.__init__(self)
@@ -55,6 +61,34 @@ class LiveView(KiaiEntity, Camera):
             "since": since.isoformat() if since else None,
         }
 
+    async def handle_async_mjpeg_stream(
+        self, request: web.Request
+    ) -> web.StreamResponse:
+        """Stream pictures, without waiting when the view moves to another camera."""
+        shown: str | None = None
+        hurry = 2
+
+        async def frame() -> bytes | None:
+            nonlocal shown, hurry
+            waited = 0.0
+            while (
+                not hurry
+                and shown == self.hub.live_camera
+                and waited < self._attr_frame_interval
+            ):
+                await asyncio.sleep(self._switch_check)
+                waited += self._switch_check
+            if shown != self.hub.live_camera:
+                # Browsers show a frame when the next arrives, so send a few quickly.
+                shown, hurry = self.hub.live_camera, 2
+            elif hurry:
+                hurry -= 1
+            return await self.async_camera_image()
+
+        return await async_get_still_stream(
+            request, frame, "image/jpeg", self._switch_check
+        )
+
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
@@ -68,7 +102,7 @@ class LiveView(KiaiEntity, Camera):
                 image = await async_get_image(
                     self.hass, source, timeout=TIMEOUT, width=width, height=height
                 )
-            except HomeAssistantError:
+            except Exception:  # noqa: BLE001 - a broken camera gets a placeholder
                 pass
             else:
                 self.content_type = image.content_type

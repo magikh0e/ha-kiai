@@ -20,6 +20,17 @@ arm:
       default: false
       selector:
         boolean:
+set_test_mode:
+  fields:
+    enabled:
+      required: true
+      default: true
+      selector:
+        boolean:
+    code:
+      selector:
+        text:
+          type: password
 test_output:
   fields:
     output:

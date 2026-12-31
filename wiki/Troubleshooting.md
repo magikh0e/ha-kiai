@@ -12,7 +12,8 @@ names the zone.
 
 - It's set to **Leave as it is** for that mode, or it was already armed that way.
 - It was sounding or in its entry delay. Those are left alone.
-- It would have been less protected, and the PIN used doesn't work there.
+- It was already armed, and you didn't enter a PIN that works there. Changing an armed zone
+  needs one, even to a stronger mode.
 
 ## Nothing sounded or flashed
 
@@ -44,14 +45,21 @@ Check the areas. The camera and the sensor have to be in the same one.
 
 ## The Problem sensor is on
 
-Its `offline` and `low_battery` attributes list the devices. It can come on for a moment
+The dashboard names the devices, and so do its `offline` and `low_battery` attributes. It can come on for a moment
 after a restart while devices connect.
 
 ## Wrong PIN
 
 "This PIN does not work for" a zone means the PIN is right but limited to other zones.
 
-Five wrong PINs lock the keypad for a minute and alert your phones.
+Five wrong PINs within an hour lock that user out for a minute and alert your phones. Each
+further lockout lasts twice as long, up to an hour. Someone else can still disarm from their
+own account.
+
+## "Alarm state lost"
+
+Home Assistant couldn't read what Kiaʻi had saved, usually after a power cut. Kiaʻi is then
+disarmed, and may be in test mode. Check test mode, then arm it again.
 
 ## Still stuck?
 

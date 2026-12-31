@@ -37,9 +37,9 @@ class TestMode(KiaiEntity, SwitchEntity):
         return self.hub.test_mode
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Enter test mode."""
-        self.hub.async_set_test_mode(True)
+        """Enter test mode. Refused if there are PINs: a switch cannot ask for one."""
+        await self.hub.async_change_test_mode(True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Go live."""
-        self.hub.async_set_test_mode(False)
+        await self.hub.async_change_test_mode(False)

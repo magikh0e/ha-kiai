@@ -4,13 +4,14 @@
 
 | Entity | Useful for |
 |---|---|
-| `alarm_control_panel.kiai` | State, plus `mode`, `triggered_by`, `not_protected`, `test_mode` |
+| `alarm_control_panel.kiai` | State, plus `mode`, `triggered_by`, `not_protected`, `test_mode`, and `until` during a delay |
 | `alarm_control_panel.kiai_<zone>` | The same, for one [zone](Zones.md) |
 | `binary_sensor.kiai_ready_to_arm` | On when nothing is in the way. Lists `open` and `offline` |
 | `binary_sensor.kiai_problem` | On when a device is offline or low on battery |
 | `binary_sensor.kiai_hazard` | On while a leak, smoke or gas sensor is on |
+| `sensor.kiai_countdown` | When the exit or entry delay runs out |
 | `sensor.kiai_last_event` | The last 20 events in `history` |
-| `switch.kiai_test_mode` | Can only be changed while everything is disarmed |
+| `switch.kiai_test_mode` | Can only be changed while everything is disarmed. With PINs, turn it on with `kiai.set_test_mode` |
 | `camera.kiai_live_view` | `source`, `sensor` and `since` |
 
 ## Actions
@@ -83,7 +84,8 @@ actions:
 
 `Ready to arm` goes off if any door, gate or window is open, or any sensor is offline. That
 includes interior sensors, which night mode doesn't use, and every zone. If you set **Ask
-for a PIN to arm**, add `code` to the action.
+for a PIN to arm**, add `code` to the action. That puts the PIN in your automation in plain
+text, so a PIN limited to one zone is safer.
 
 Turn the outside lights on when a gate starts the entry delay:
 

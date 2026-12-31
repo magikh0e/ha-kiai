@@ -2,7 +2,8 @@
 
 After you install it, go to **Settings → Devices & services → Add integration → Kiaʻi**.
 First you choose your sensors. Everything else has a default and can be changed later
-with the gear icon on the Kiaʻi page.
+with the gear icon on the Kiaʻi page. Each screen saves by itself and takes you back to the
+menu.
 
 <img src="images/options.png" width="420" alt="The Kiaʻi options menu">
 
@@ -41,7 +42,11 @@ off while people are home, it says "No picture" until they are back on.
 
 Phones are alerted at once. Voice and lights follow after 5 seconds and sirens after 15,
 unless you change that. Phones appear here once they have the Home Assistant app and
-notifications turned on. Speakers also need a text-to-speech engine.
+notifications turned on. When you open an entry door, they get **Disarm now**, which goes
+away once you disarm. Speakers also need a text-to-speech engine.
+
+Fill in **Dashboard to open from an alert**, such as `/kiai-security`, to go straight to the
+alarm panel when you tap an alert.
 
 <img src="images/responses.png" width="420" alt="Choosing phones, speakers, lights and sirens">
 
@@ -51,7 +56,7 @@ A zone is a part of the property with its own alarm panel, such as a lab or a ga
 don't need any for a single house.
 
 1. Give your sensors the right **area**, under **Settings → Areas**.
-2. Choose **Add a zone**, name it, and pick its areas. It takes over every sensor there.
+2. Choose **Zones**, then **Add a zone**, name it, and pick its areas. It takes over every sensor there.
    Everything else belongs to the house.
 3. Choose what it does when the house changes. By default it is fully armed whenever the
    house is armed, and stays armed when you disarm the house.
@@ -62,8 +67,27 @@ See [Zones](https://github.com/magikh0e/ha-kiai/wiki/Zones) for how they work to
 
 ## PINs
 
-Choose **Add a PIN** for each person. Once there is a PIN, disarming always needs one. If
+Under **PINs**, add one for each person. Once there is a PIN, disarming always needs one. If
 you have zones, a PIN can be limited to some of them. The first one has to work everywhere.
+
+Use six digits or more. Five wrong PINs within an hour lock that user out for a minute, and
+each further lockout lasts twice as long, up to an hour. Other users can still disarm.
+
+### PINs in the database
+
+Kiaʻi only keeps a hash of each PIN. But Home Assistant records every action in its history,
+including the PIN that was typed, and backups contain that history. To stop recording
+actions, add this to `configuration.yaml` and restart:
+
+```yaml
+recorder:
+  exclude:
+    event_types:
+      - call_service
+```
+
+The logbook then can't always say who changed something. PINs recorded earlier disappear when
+Home Assistant deletes old history, after 10 days unless you changed that.
 
 ## Dashboard
 
@@ -74,7 +98,9 @@ you have zones, a PIN can be limited to some of them. The first one has to work 
 2. Open it, choose **Edit**, then **Raw configuration editor** from the menu.
 3. Paste the file and change the zone, door, gate, motion, hazard and camera entities to yours.
 
-**Force home** and **Force night** arm even when something is open or offline.
+**Home anyway**, **Night anyway** and similar buttons appear when something is open or
+offline, and skip it. They and the zones' **Arm** buttons can't ask for a PIN, so they don't
+work if you turned on **Ask for a PIN to arm**. **Disarm** can ask for one.
 
 ## Staying online
 

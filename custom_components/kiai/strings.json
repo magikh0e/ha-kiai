@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Choose your sensors",
-        "description": "Sensors are pre-filled from what Home Assistant knows about them. Check each list: an inside door, for example, belongs under interior sensors.\n\nKiai starts in test mode and will not sound anything until you turn that off.",
+        "description": "Sensors are pre-filled from what Home Assistant knows about them. Check each list: an inside door, for example, belongs under interior sensors.\n\nNext, open the integration's options and add phones, lights or sirens under Alerts, voice, lights and sirens. Kiaʻi starts in test mode and will not sound anything until you turn that off.",
         "data": {
           "entry_sensors": "Entry doors",
           "perimeter_sensors": "Windows and other openings",
@@ -32,18 +32,34 @@
     "step": {
       "init": {
         "title": "Kiaʻi",
+        "description": "Each screen saves by itself.",
         "menu_options": {
           "sensors": "Sensors",
+          "zones": "Zones",
+          "codes": "PINs",
           "timing": "Delays and arming",
-          "cameras": "Cameras and privacy",
           "responses": "Alerts, voice, lights and sirens",
+          "cameras": "Cameras and privacy",
           "presence": "When everyone leaves",
           "health": "Device health",
+          "done": "Close"
+        }
+      },
+      "zones": {
+        "title": "Zones",
+        "menu_options": {
           "add_zone": "Add a zone",
           "edit_zone": "Change a zone",
           "remove_zone": "Remove zones",
+          "init": "Back"
+        }
+      },
+      "codes": {
+        "title": "PINs",
+        "menu_options": {
           "add_code": "Add a PIN",
-          "remove_code": "Remove PINs"
+          "remove_code": "Remove PINs",
+          "init": "Back"
         }
       },
       "sensors": {
@@ -102,6 +118,7 @@
         "title": "Alerts, voice, lights and sirens",
         "data": {
           "notify": "Phones",
+          "dashboard": "Dashboard to open from an alert",
           "tts_entity": "Text-to-speech engine",
           "speakers": "Speakers",
           "satellites": "Voice assistants",
@@ -112,6 +129,7 @@
           "siren_delay": "Sirens start after"
         },
         "data_description": {
+          "dashboard": "The part of its address after your Home Assistant address, such as /kiai-security. Leave empty to just open the app.",
           "tts_entity": "Needed for speakers.",
           "sirens": "Siren entities, or a switch that powers one."
         }
@@ -146,16 +164,16 @@
         "data": {
           "name": "Name",
           "areas": "Areas",
-          "when_home": "When the house is armed (home)",
-          "when_night": "When the house is armed (night)",
-          "when_away": "When the house is armed (away)",
-          "when_vacation": "When the house is armed (vacation)",
-          "when_disarmed": "When the house is disarmed",
+          "when_home": "When I arm the house for home",
+          "when_night": "When I arm the house for the night",
+          "when_away": "When I arm the house for away",
+          "when_vacation": "When I arm the house for vacation",
+          "when_disarmed": "When I disarm the house",
           "confirm_motion": "Confirm movement with a second sensor"
         },
         "data_description": {
           "areas": "Each area can be in one zone. Put your sensors in areas first.",
-          "when_home": "Away and vacation also watch the motion sensors.",
+          "when_home": "This is what the zone does. \"Everything\" includes its motion sensors.",
           "confirm_motion": "Leave this off if the zone only has one motion sensor, or movement alone will never sound the alarm."
         }
       },
@@ -187,6 +205,7 @@
       }
     },
     "error": {
+      "bad_path": "Start with a slash, such as /kiai-security.",
       "no_sensors": "Pick at least one sensor.",
       "duplicate_sensor": "Each sensor can only have one role.",
       "bad_pin": "Use at least 4 digits, numbers only.",
@@ -230,24 +249,28 @@
     },
     "follow": {
       "options": {
-        "stay": "Leave as it is",
-        "home": "Arm: home (doors and windows)",
-        "night": "Arm: night (doors and windows)",
-        "away": "Arm: away (everything)",
-        "vacation": "Arm: vacation (everything)"
+        "stay": "Leave the zone as it is",
+        "home": "Arm doors and windows (home)",
+        "night": "Arm doors and windows (night)",
+        "away": "Arm everything (away)",
+        "vacation": "Arm everything (vacation)"
       }
     },
     "when_disarmed": {
       "options": {
-        "stay": "Leave as it is",
-        "disarm": "Disarm"
+        "stay": "Leave the zone armed",
+        "disarm": "Disarm the zone too"
       }
     }
   },
   "entity": {
     "binary_sensor": {
       "ready": {
-        "name": "Ready to arm"
+        "name": "Ready to arm",
+        "state": {
+          "on": "Ready",
+          "off": "Not ready"
+        }
       },
       "problem": {
         "name": "Problem"
@@ -264,6 +287,9 @@
     "sensor": {
       "last_event": {
         "name": "Last event"
+      },
+      "countdown": {
+        "name": "Countdown"
       }
     },
     "switch": {
@@ -295,6 +321,20 @@
         }
       }
     },
+    "set_test_mode": {
+      "name": "Set test mode",
+      "description": "Turns test mode on or off. Everything has to be disarmed.",
+      "fields": {
+        "enabled": {
+          "name": "Test mode",
+          "description": "While it is on, nothing sounds or flashes, and phones get alerts marked TEST."
+        },
+        "code": {
+          "name": "PIN",
+          "description": "Needed to turn test mode on, if you have added any PINs. It has to work in every zone."
+        }
+      }
+    },
     "test_output": {
       "name": "Test an output",
       "description": "Briefly runs one real output, even in test mode. The siren sounds for about two seconds, and lights flash red three times.",
@@ -308,7 +348,7 @@
   },
   "exceptions": {
     "not_ready": {
-      "message": "Not armed. These need attention: {details}"
+      "message": "Not armed. {details} Fix that, or arm anyway to skip it."
     },
     "alarm_active": {
       "message": "Disarm the alarm first."
@@ -321,6 +361,12 @@
     },
     "disarm_first": {
       "message": "Test mode can only be changed while everything is disarmed."
+    },
+    "no_outputs": {
+      "message": "Nothing would alert you yet. Add a phone, light or siren first, in the Kiaʻi options under Alerts, voice, lights and sirens."
+    },
+    "test_mode_code": {
+      "message": "Turning on test mode takes a PIN. Use the action Kiaʻi: Set test mode, under Settings > Developer tools > Actions."
     },
     "not_loaded": {
       "message": "Kiaʻi is not running."

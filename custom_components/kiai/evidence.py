@@ -16,7 +16,6 @@ from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.components.http.auth import async_sign_path
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -89,6 +88,7 @@ class Evidence:
                 await asyncio.sleep(SHOT_GAP)
             results = await asyncio.gather(*(self._shoot(cam) for cam in cameras))
             files += [name for name in results if name]
+        await self.async_cleanup()
         return files
 
     async def _shoot(self, camera: str) -> str | None:
@@ -97,8 +97,8 @@ class Evidence:
             stamp = dt_util.now().strftime("%Y%m%d_%H%M%S_%f")
             name = f"{stamp}_{camera.split('.', 1)[1]}.jpg"
             await self.hass.async_add_executor_job(self._write, name, image.content)
-        except (HomeAssistantError, OSError, TimeoutError) as err:
-            _LOGGER.warning("No snapshot from %s: %s", camera, err)
+        except Exception as err:  # noqa: BLE001 - other cameras must carry on
+            _LOGGER.warning("No snapshot from %s: %r", camera, err)
             return None
         return name
 
