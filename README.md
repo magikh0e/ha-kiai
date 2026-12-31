@@ -1,0 +1,88 @@
+# Perimeter
+
+A self-hosted security system for Home Assistant. It turns the door, motion, leak and
+camera entities you already have into an alarm, set up entirely in the UI.
+
+> **Perimeter alerts you, not a monitoring center.** It stops working if Home Assistant
+> loses power, and phone alerts need internet. It does not replace smoke or CO alarms.
+
+## What it does
+
+- **Alarm panel** with home, night, away and vacation modes, exit and entry delays, and
+  a PIN per person. State survives a restart, including mid-alarm.
+- **Sensor roles** decide what each sensor means:
+
+  | Role | Watched in | When it trips |
+  |---|---|---|
+  | Entry doors | Every armed mode | Starts the entry delay (instant in home mode by default) |
+  | Windows and openings | Every armed mode | Alarm at once |
+  | Interior sensors | Away, vacation | Alert first; alarm when a second device confirms |
+  | Hazards | Always | Critical alert and voice, no siren |
+  | Vehicles | Every armed mode | Phone alert only |
+
+- **Escalating response:** phones at once, then voice and flashing lights, then sirens.
+  Lights and speaker volume go back to how they were. One failed device never stops the
+  others.
+- **Camera evidence:** three snapshots per camera, same-area camera first. The alert goes
+  out immediately and the picture follows. Pictures of you coming home are deleted when
+  you disarm in time.
+- **Privacy:** flip camera privacy switches, or turn cameras off, while people are home.
+- **Health checks** warn about offline or low-battery devices, and arming is refused when
+  something is open or offline unless you choose to skip it.
+- **Presence:** remind you, or arm, when everyone leaves. It never disarms by itself.
+
+## Install
+
+1. Copy `custom_components/perimeter` into `/config/custom_components/`, or add this
+   repository to HACS as a custom integration repository.
+2. Restart Home Assistant.
+3. **Settings → Devices & services → Add integration → Perimeter**, and check the
+   suggested sensor roles. Inside doors belong under interior sensors.
+4. Open the integration's options to add phones, speakers, lights, sirens, cameras and
+   PINs.
+
+## Going live
+
+Perimeter starts in **test mode**: it posts what it would have done as a Home Assistant
+notification, and calls no phones, speakers, lights, sirens or cameras.
+
+1. Run each output once with the `perimeter.test_output` action. It works in test mode.
+2. Arm, open doors, and walk around for a few days. Watch **Last event**.
+3. Turn off **Test mode**. It can only be changed while disarmed.
+
+## Entities and actions
+
+- `alarm_control_panel.perimeter`: attributes `mode`, `triggered_by`, `not_protected`.
+- `binary_sensor.perimeter_ready_to_arm`, `_problem`, `_hazard`
+- `sensor.perimeter_last_event`: the last 20 events in `history`
+- `switch.perimeter_test_mode`
+- `perimeter.arm` with `mode`, `code` and `force`; `perimeter.test_output`
+- Every event also fires `perimeter_event` for your own automations.
+
+`alarm_control_panel.alarm_trigger` is a panic button and never asks for a PIN.
+
+## Good to know
+
+- An open door that was skipped is protected again as soon as it closes once.
+- With one interior sensor, turn off movement confirmation. Otherwise movement alone will
+  only ever alert you.
+- PINs are salted and hashed, but a short PIN can be guessed by anyone holding your
+  backup. PINs do not stop a Home Assistant administrator.
+- Snapshots are stored in `/config/perimeter_evidence`, not in the public `www` folder.
+  They are included in backups and expire after 14 days by default. Links sent to phones
+  work for 24 hours.
+
+## Development
+
+Tests need Linux and Python 3.14:
+
+```bash
+pip install -r requirements_test.txt
+pytest
+```
+
+`engine.py` holds the alarm rules and imports nothing from Home Assistant.
+
+## License
+
+MIT

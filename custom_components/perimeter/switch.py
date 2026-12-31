@@ -1,0 +1,45 @@
+"""The test mode switch."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .entity import PerimeterEntity
+from .hub import Hub, PerimeterConfigEntry
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: PerimeterConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the switch."""
+    async_add_entities([TestMode(entry.runtime_data)])
+
+
+class TestMode(PerimeterEntity, SwitchEntity):
+    """While on, the alarm only reports what it would have done."""
+
+    __test__ = False
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, hub: Hub) -> None:
+        super().__init__(hub, "test_mode")
+
+    @property
+    def is_on(self) -> bool:
+        """Return whether test mode is on."""
+        return self.hub.test_mode
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enter test mode."""
+        self.hub.async_set_test_mode(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Go live."""
+        self.hub.async_set_test_mode(False)

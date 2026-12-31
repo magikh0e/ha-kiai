@@ -1,0 +1,476 @@
+"""The integration running inside Home Assistant."""
+
+import asyncio
+from datetime import timedelta
+from http import HTTPStatus
+from unittest.mock import patch
+
+import pytest
+from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_mock_service,
+)
+
+from custom_components.perimeter import const as c
+from custom_components.perimeter.codes import make_code
+from custom_components.perimeter.diagnostics import async_get_config_entry_diagnostics
+
+PANEL = "alarm_control_panel.perimeter"
+FRONT = "binary_sensor.front"
+WINDOW = "binary_sensor.window"
+KITCHEN = "binary_sensor.kitchen"
+LIVING = "binary_sensor.living"
+LEAK = "binary_sensor.leak"
+SENSORS = {
+    "entry_sensors": [FRONT],
+    "perimeter_sensors": [WINDOW],
+    "interior_sensors": [KITCHEN, LIVING],
+    "hazard_sensors": [LEAK],
+}
+OUTPUTS = {
+    c.CONF_NOTIFY: ["mobile_app_phone"],
+    c.CONF_SIRENS: ["siren.hall"],
+    c.CONF_LIGHTS: ["light.lamp"],
+    c.CONF_TTS: "tts.voice",
+    c.CONF_SPEAKERS: ["media_player.nest"],
+    c.CONF_VOICE_DELAY: 0,
+    c.CONF_SIREN_DELAY: 0,
+}
+
+
+@pytest.fixture
+def calls(hass: HomeAssistant):
+    """Record every call the alarm makes to other devices."""
+    services = {
+        "notify": ["mobile_app_phone"],
+        "siren": ["turn_on", "turn_off"],
+        "light": ["turn_on", "turn_off"],
+        "tts": ["speak"],
+        "media_player": ["volume_set"],
+        "switch": ["turn_on", "turn_off"],
+        "scene": ["create", "turn_on"],
+    }
+    return {
+        f"{domain}.{name}": async_mock_service(hass, domain, name)
+        for domain, names in services.items()
+        for name in names
+    }
+
+
+async def setup(hass, *, live=True, **options):
+    for entity_id in (FRONT, WINDOW, KITCHEN, LIVING, LEAK):
+        hass.states.async_set(entity_id, "off")
+    hass.states.async_set("siren.hall", "off")
+    hass.states.async_set("light.lamp", "on", {"supported_color_modes": ["hs"]})
+    hass.states.async_set("media_player.nest", "idle", {"volume_level": 0.3})
+    entry = MockConfigEntry(domain=c.DOMAIN, options={**SENSORS, **options})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    if live:
+        entry.runtime_data.async_set_test_mode(False)
+        await settle(hass)
+    return entry
+
+
+async def settle(hass):
+    await hass.async_block_till_done(wait_background_tasks=False)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    await hass.async_block_till_done(wait_background_tasks=False)
+
+
+async def do(hass, service, **data):
+    await hass.services.async_call(
+        "alarm_control_panel", service, {"entity_id": PANEL, **data}, blocking=True
+    )
+    await settle(hass)
+
+
+async def change(hass, entity_id, value):
+    hass.states.async_set(entity_id, value)
+    await settle(hass)
+
+
+async def forward(hass, freezer, seconds):
+    freezer.tick(timedelta(seconds=seconds))
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await settle(hass)
+
+
+def state(hass, entity_id=PANEL):
+    return hass.states.get(entity_id).state
+
+
+async def test_setup_flow(hass: HomeAssistant) -> None:
+    hass.states.async_set(FRONT, "off", {"device_class": "door"})
+    hass.states.async_set(LEAK, "off", {"device_class": "moisture"})
+    result = await hass.config_entries.flow.async_init(
+        c.DOMAIN, context={"source": SOURCE_USER}
+    )
+    suggested = {
+        str(key): (key.description or {}).get("suggested_value")
+        for key in result["data_schema"].schema
+    }
+    assert suggested["entry_sensors"] == [FRONT]
+    assert suggested["hazard_sensors"] == [LEAK]
+
+    configure = hass.config_entries.flow.async_configure
+    result = await configure(result["flow_id"], {})
+    assert result["errors"] == {"base": "no_sensors"}
+    result = await configure(
+        result["flow_id"], {"entry_sensors": [FRONT], "interior_sensors": [FRONT]}
+    )
+    assert result["errors"] == {"base": "duplicate_sensor"}
+    result = await configure(result["flow_id"], {"entry_sensors": [FRONT]})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert state(hass) == "disarmed"
+    assert state(hass, "switch.perimeter_test_mode") == "on"
+
+
+async def test_every_options_screen_saves(hass: HomeAssistant, calls) -> None:
+    entry = await setup(hass, live=False, **OUTPUTS)
+    flow = hass.config_entries.options
+    for step in ("sensors", "timing", "cameras", "responses", "presence", "health"):
+        before = {**c.DEFAULTS, **entry.options}
+        result = await flow.async_init(entry.entry_id)
+        result = await flow.async_configure(result["flow_id"], {"next_step_id": step})
+        assert result["type"] is FlowResultType.FORM, step
+        shown = {
+            str(k): k.description["suggested_value"]
+            for k in result["data_schema"].schema
+            if k.description and k.description.get("suggested_value") is not None
+        }
+        result = await flow.async_configure(result["flow_id"], shown)
+        assert result["type"] is FlowResultType.CREATE_ENTRY, (step, result)
+        await hass.async_block_till_done()
+        assert {**c.DEFAULTS, **entry.options} == before, step
+        assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_pin_screens_and_disarm(hass: HomeAssistant, calls) -> None:
+    entry = await setup(hass, **OUTPUTS)
+    flow = hass.config_entries.options
+
+    async def add(name, pin):
+        result = await flow.async_init(entry.entry_id)
+        result = await flow.async_configure(
+            result["flow_id"], {"next_step_id": "add_code"}
+        )
+        result = await flow.async_configure(
+            result["flow_id"], {"name": name, "pin": pin}
+        )
+        await hass.async_block_till_done()
+        return result
+
+    assert (await add("A", "12a4"))["errors"] == {"pin": "bad_pin"}
+    assert (await add("A", "1234"))["type"] is FlowResultType.CREATE_ENTRY
+    assert (await add("B", "1234"))["errors"] == {"pin": "pin_in_use"}
+    assert "1234" not in str(entry.options)
+
+    await do(hass, "alarm_arm_home")
+    assert state(hass) == "armed_home"
+    for code in ({}, {"code": "9999"}):
+        with pytest.raises(ServiceValidationError):
+            await do(hass, "alarm_disarm", **code)
+    # Dropping to a weaker mode needs the PIN as well.
+    with pytest.raises(ServiceValidationError):
+        await do(hass, "alarm_arm_night")
+    assert state(hass) == "armed_home"
+    await do(hass, "alarm_disarm", code="1234")
+    assert state(hass) == "disarmed"
+    assert hass.states.get(PANEL).attributes["changed_by"] == "A"
+
+
+async def test_lockout(hass: HomeAssistant, calls, freezer) -> None:
+    await setup(hass, **OUTPUTS, codes=[make_code("A", "1234")])
+    await do(hass, "alarm_arm_home")
+    for _ in range(5):
+        with pytest.raises(ServiceValidationError):
+            await do(hass, "alarm_disarm", code="0000")
+    with pytest.raises(ServiceValidationError) as err:
+        await do(hass, "alarm_disarm", code="1234")
+    assert err.value.translation_key == "locked_out"
+    assert calls["notify.mobile_app_phone"][-1].data["title"] == "Wrong alarm codes"
+    await forward(hass, freezer, 61)
+    await do(hass, "alarm_disarm", code="1234")
+    assert state(hass) == "disarmed"
+
+
+async def test_full_break_in(hass: HomeAssistant, calls, freezer) -> None:
+    await setup(hass, **OUTPUTS)
+    await do(hass, "alarm_arm_away")
+    assert state(hass) == "arming"
+    await forward(hass, freezer, 31)
+    assert state(hass) == "armed_away"
+
+    await change(hass, FRONT, "on")
+    assert state(hass) == "pending"
+    assert calls["tts.speak"]
+    assert not calls["siren.turn_on"]
+    assert not calls["notify.mobile_app_phone"]
+
+    await forward(hass, freezer, 21)
+    assert state(hass) == "triggered"
+    push = calls["notify.mobile_app_phone"][0].data
+    assert push["title"] == "ALARM"
+    assert push["data"]["push"]["sound"]["critical"] == 1
+    assert calls["siren.turn_on"]
+    assert calls["light.turn_on"][0].data["rgb_color"] == [255, 0, 0]
+    assert calls["scene.create"]
+    assert calls["media_player.volume_set"][0].data["volume_level"] == 0.8
+
+    await do(hass, "alarm_disarm")
+    assert state(hass) == "disarmed"
+    assert calls["siren.turn_off"]
+    assert calls["scene.turn_on"]
+    assert calls["media_player.volume_set"][-1].data["volume_level"] == 0.3
+
+
+async def test_test_mode_touches_nothing(hass: HomeAssistant, calls, freezer) -> None:
+    entry = await setup(hass, live=False, **OUTPUTS)
+    await do(hass, "alarm_arm_home")
+    with pytest.raises(ServiceValidationError):
+        entry.runtime_data.async_set_test_mode(False)
+    await change(hass, WINDOW, "on")
+    assert state(hass) == "triggered"
+    await do(hass, "alarm_disarm")
+    assert {name for name, made in calls.items() if made} == set()
+
+
+async def test_one_broken_output_does_not_stop_the_rest(
+    hass: HomeAssistant, calls
+) -> None:
+    async def explode(call):
+        raise HomeAssistantError("speaker on fire")
+
+    for domain, name in (
+        ("notify", "mobile_app_phone"),
+        ("media_player", "volume_set"),
+        ("scene", "create"),
+        ("tts", "speak"),
+    ):
+        hass.services.async_register(domain, name, explode)
+    await setup(hass, **OUTPUTS)
+    await do(hass, "alarm_trigger")
+    assert calls["siren.turn_on"]
+    assert calls["light.turn_on"]
+    await do(hass, "alarm_disarm")
+    assert calls["siren.turn_off"]
+
+
+async def test_refuses_then_forces(hass: HomeAssistant, calls) -> None:
+    await setup(hass, **OUTPUTS)
+    await change(hass, WINDOW, "on")
+    assert state(hass, "binary_sensor.perimeter_ready_to_arm") == "off"
+    with pytest.raises(ServiceValidationError) as err:
+        await do(hass, "alarm_arm_home")
+    assert "window" in err.value.translation_placeholders["details"]
+    await hass.services.async_call(
+        c.DOMAIN, "arm", {"mode": "home", "force": True}, blocking=True
+    )
+    assert state(hass) == "armed_home"
+    assert hass.states.get(PANEL).attributes["not_protected"] == [WINDOW]
+
+
+async def test_hazard_while_disarmed(hass: HomeAssistant, calls) -> None:
+    await setup(hass, **OUTPUTS)
+    await change(hass, LEAK, "on")
+    assert state(hass) == "disarmed"
+    assert state(hass, "binary_sensor.perimeter_hazard") == "on"
+    assert calls["notify.mobile_app_phone"][0].data["title"] == "Hazard detected"
+    assert not calls["siren.turn_on"]
+
+
+async def test_restart_while_sounding(hass: HomeAssistant, calls, freezer) -> None:
+    entry = await setup(hass, **OUTPUTS)
+    await do(hass, "alarm_arm_home")
+    await change(hass, WINDOW, "on")
+    assert state(hass) == "triggered"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await settle(hass)
+    assert calls["siren.turn_off"]
+    calls["siren.turn_on"].clear()
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await settle(hass)
+    assert state(hass) == "triggered"
+    assert calls["siren.turn_on"]
+    assert entry.runtime_data.test_mode is False
+
+    # Down past the end of the alarm: armed again, and silent.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    calls["siren.turn_off"].clear()
+    calls["siren.turn_on"].clear()
+    freezer.tick(timedelta(seconds=400))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await settle(hass)
+    assert state(hass) == "armed_home"
+    assert calls["siren.turn_off"]
+    assert not calls["siren.turn_on"]
+
+
+async def test_presence_arms_but_not_over_movement(
+    hass: HomeAssistant, calls, freezer
+) -> None:
+    hass.states.async_set("person.a", "home")
+    hass.states.async_set("person.b", "home")
+    await setup(
+        hass, **OUTPUTS, persons=["person.a", "person.b"], presence_action="arm"
+    )
+    await change(hass, "person.a", "not_home")
+    await change(hass, "person.b", "unknown")
+    await forward(hass, freezer, 400)
+    assert state(hass) == "disarmed"
+
+    await change(hass, "person.b", "not_home")
+    await change(hass, KITCHEN, "on")
+    await forward(hass, freezer, 301)
+    assert state(hass) == "disarmed"
+    assert calls["notify.mobile_app_phone"][-1].data["title"] == "Alarm not armed"
+
+    await change(hass, KITCHEN, "off")
+    await forward(hass, freezer, 400)
+    await change(hass, "person.b", "home")
+    await change(hass, "person.b", "not_home")
+    await forward(hass, freezer, 301)
+    assert state(hass) == "arming"
+
+
+async def test_offline_sensor_warns_once(hass: HomeAssistant, calls, freezer) -> None:
+    await setup(hass, **OUTPUTS)
+    await change(hass, KITCHEN, "unavailable")
+    for _ in range(14):
+        await forward(hass, freezer, 60)
+    sent = [x.data["title"] for x in calls["notify.mobile_app_phone"]]
+    assert sent == ["Security sensor problem"]
+    assert state(hass, "binary_sensor.perimeter_problem") == "on"
+
+
+async def test_privacy_follows_the_alarm(hass: HomeAssistant, calls, freezer) -> None:
+    hass.states.async_set("switch.privacy", "off")
+    entry = await setup(
+        hass, live=False, **OUTPUTS, privacy_switches=["switch.privacy"]
+    )
+    # Our own switch entity loads the real services, so mock them again.
+    for name in ("turn_on", "turn_off"):
+        calls[f"switch.{name}"] = async_mock_service(hass, "switch", name)
+    entry.runtime_data.async_set_test_mode(False)
+    await settle(hass)
+    assert len(calls["switch.turn_on"]) == 1  # going live, people home
+    await do(hass, "alarm_arm_away")
+    assert not calls["switch.turn_off"]
+    await forward(hass, freezer, 31)
+    assert len(calls["switch.turn_off"]) == 1
+    await do(hass, "alarm_disarm")
+    assert len(calls["switch.turn_on"]) == 2
+
+
+class Image:
+    content = b"jpeg"
+
+
+async def wait_captures(hass):
+    await hass.async_block_till_done(wait_background_tasks=False)
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+    await settle(hass)
+
+
+async def test_evidence(
+    hass: HomeAssistant, calls, tmp_path, hass_client, hass_client_no_auth
+) -> None:
+    hass.config.config_dir = str(tmp_path)
+    hass.states.async_set("camera.kitchen", "idle")
+    folder = tmp_path / c.EVIDENCE_DIR
+    with (
+        patch(
+            "custom_components.perimeter.evidence.async_get_image",
+            return_value=Image(),
+        ),
+        patch("custom_components.perimeter.evidence.SHOT_GAP", 0),
+    ):
+        await setup(hass, **OUTPUTS, cameras=["camera.kitchen"], entry_delay_home=20)
+        # Coming home and disarming leaves no pictures behind.
+        await do(hass, "alarm_arm_home")
+        await change(hass, FRONT, "on")
+        await wait_captures(hass)
+        assert len(list(folder.iterdir())) == 3
+        await do(hass, "alarm_disarm")
+        await wait_captures(hass)
+        assert list(folder.iterdir()) == []
+
+        # A real alarm keeps them and sends one.
+        await change(hass, FRONT, "off")
+        await do(hass, "alarm_arm_home")
+        await change(hass, WINDOW, "on")
+        await wait_captures(hass)
+        await do(hass, "alarm_disarm")
+        await wait_captures(hass)
+    files = list(folder.iterdir())
+    assert len(files) == 3
+    link = next(
+        x.data["data"]["image"]
+        for x in calls["notify.mobile_app_phone"]
+        if "image" in x.data["data"]
+    )
+
+    stranger = await hass_client_no_auth()
+    assert (await stranger.get(link)).status == HTTPStatus.OK
+    bare = link.split("?")[0]
+    assert (await stranger.get(bare)).status == HTTPStatus.UNAUTHORIZED
+    (tmp_path / "secrets.yaml").write_text("x")
+    member = await hass_client()
+    assert (await member.get(bare)).status == HTTPStatus.OK
+    for bad in ("secrets.yaml", "x.jpg", "..%5Csecrets.yaml"):
+        response = await member.get(f"/api/perimeter/evidence/{bad}")
+        assert response.status == HTTPStatus.NOT_FOUND
+    # Home Assistant itself refuses this one before we see it.
+    response = await member.get("/api/perimeter/evidence/..%2Fsecrets.yaml")
+    assert response.status == HTTPStatus.BAD_REQUEST
+
+
+async def test_old_evidence_expires(hass: HomeAssistant, calls, tmp_path) -> None:
+    hass.config.config_dir = str(tmp_path)
+    folder = tmp_path / c.EVIDENCE_DIR
+    folder.mkdir()
+    old = folder / "20200101_000000_000000_cam.jpg"
+    other = folder / "keep.txt"
+    stamp = dt_util.now().strftime("%Y%m%d_%H%M%S_%f")
+    fresh = folder / f"{stamp}_cam.jpg"
+    for path in (old, other, fresh):
+        path.write_text("x")
+    await setup(hass)
+    assert (old.exists(), other.exists(), fresh.exists()) == (False, True, True)
+
+
+async def test_diagnostics_hide_people_and_codes(hass: HomeAssistant, calls) -> None:
+    entry = await setup(
+        hass, **OUTPUTS, codes=[make_code("Alice", "1234")], persons=["person.a"]
+    )
+    text = str(await async_get_config_entry_diagnostics(hass, entry))
+    for secret in ("Alice", "person.a", "mobile_app_phone", "salt"):
+        assert secret not in text
+
+
+async def test_output_test_and_removal(
+    hass: HomeAssistant, calls, hass_storage
+) -> None:
+    assert await async_setup_component(hass, "homeassistant", {})
+    entry = await setup(hass, live=False, **OUTPUTS)
+    await hass.services.async_call(
+        c.DOMAIN, "test_output", {"output": "siren"}, blocking=True
+    )
+    assert calls["siren.turn_on"]
+    assert calls["siren.turn_off"]
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert f"{c.DOMAIN}.{entry.entry_id}" not in hass_storage

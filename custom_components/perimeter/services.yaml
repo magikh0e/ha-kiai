@@ -1,0 +1,24 @@
+arm:
+  fields:
+    mode:
+      required: true
+      selector:
+        select:
+          translation_key: mode
+          options: [home, night, away, vacation]
+    code:
+      selector:
+        text:
+          type: password
+    force:
+      default: false
+      selector:
+        boolean:
+test_output:
+  fields:
+    output:
+      required: true
+      selector:
+        select:
+          translation_key: output
+          options: [phones, voice, lights, siren]

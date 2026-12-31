@@ -1,0 +1,417 @@
+"""Everything the alarm does to the outside world."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Coroutine
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components import persistent_notification
+from homeassistant.components.camera import CameraEntityFeature
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant, callback
+
+from . import const as c
+from .engine import Event, Kind, State
+
+if TYPE_CHECKING:
+    from .hub import Hub
+
+_LOGGER = logging.getLogger(__name__)
+
+SCENE = "perimeter_before_alarm"
+FLASH_GAP = 1.0
+SPEAK_EVERY = 20
+CALL_TIMEOUT = 15
+SIREN_EVERY = 30
+RED = [255, 0, 0]
+
+
+class Responder:
+    """Runs alerts, voice, lights and sirens.
+
+    Every call is isolated: one broken speaker must not stop the siren.
+    """
+
+    def __init__(self, hass: HomeAssistant, hub: Hub) -> None:
+        self.hass = hass
+        self.hub = hub
+        self._alarm: asyncio.Task[None] | None = None
+        self._cleanup: asyncio.Task[None] | None = None
+        self._volumes: dict[str, float] = {}
+        self._scene = False
+
+    @property
+    def _o(self) -> dict[str, Any]:
+        return self.hub.options
+
+    # ---- plumbing --------------------------------------------------------
+
+    async def _call(self, domain: str, service: str, data: dict[str, Any]) -> bool:
+        try:
+            async with asyncio.timeout(CALL_TIMEOUT):
+                await self.hass.services.async_call(domain, service, data, True)
+        except Exception as err:  # noqa: BLE001 - nothing may stop the alarm
+            _LOGGER.error("%s.%s failed: %r", domain, service, err)
+            return False
+        return True
+
+    @callback
+    def _spawn(self, coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
+        return self.hass.async_create_background_task(coro, "perimeter_response")
+
+    def _usable(self, key: str) -> list[str]:
+        return [
+            entity_id
+            for entity_id in self._o[key]
+            if (state := self.hass.states.get(entity_id))
+            and state.state != STATE_UNAVAILABLE
+        ]
+
+    @callback
+    def _pretend(self, title: str, message: str) -> None:
+        persistent_notification.async_create(
+            self.hass,
+            f"{message}\n\nTest mode is on, so nothing was sent or sounded.",
+            title=f"Perimeter test: {title}",
+            notification_id=f"perimeter_test_{title}",
+        )
+
+    # ---- phones ----------------------------------------------------------
+
+    async def _push(
+        self,
+        title: str,
+        message: str,
+        *,
+        tag: str,
+        level: str = "normal",
+        image: str | None = None,
+        quiet: bool = False,
+    ) -> None:
+        """Send to every phone. `level` is normal, high or critical."""
+        data: dict[str, Any] = {"tag": f"perimeter_{tag}"}
+        if level != "normal":
+            data |= {"ttl": 0, "priority": "high"}
+        if quiet:
+            # The picture that follows an alert should not ring twice.
+            data |= {"alert_once": True, "push": {"sound": "none"}}
+        elif level == "critical":
+            data |= {
+                "channel": "alarm_stream",
+                "push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}},
+            }
+        elif level == "high":
+            data["push"] = {"interruption-level": "time-sensitive"}
+        if image:
+            data["image"] = image
+        await asyncio.gather(
+            *(
+                self._call(
+                    "notify",
+                    service,
+                    {"title": title, "message": message, "data": data},
+                )
+                for service in self._o[c.CONF_NOTIFY]
+            )
+        )
+
+    @callback
+    def notice(self, title: str, message: str) -> None:
+        """Send an ordinary notification."""
+        if self.hub.test_mode:
+            self._pretend(title, message)
+            return
+        self._spawn(self._push(title, message, tag=title.lower().replace(" ", "_")))
+
+    @callback
+    def lockout(self) -> None:
+        """Warn about repeated wrong codes."""
+        title, message = "Wrong alarm codes", "Too many wrong codes were entered."
+        if self.hub.test_mode:
+            self._pretend(title, message)
+            return
+        self._spawn(self._push(title, message, tag="lockout", level="high"))
+
+    @callback
+    def evidence(self, event: Event, message: str, name: str) -> None:
+        """Follow an alert with its picture."""
+        if self.hub.test_mode:
+            return
+        title, tag, level = self._alert(event)
+        self._spawn(
+            self._push(
+                title,
+                message,
+                tag=tag,
+                level=level,
+                image=self.hub.evidence.link(name),
+                quiet=True,
+            )
+        )
+
+    @staticmethod
+    def _alert(event: Event) -> tuple[str, str, str]:
+        if event.kind in (Kind.TRIGGERED, Kind.ACTIVITY):
+            return "ALARM", "alarm", "critical"
+        if event.kind is Kind.HAZARD:
+            return "Hazard detected", f"hazard_{event.entity_id}", "critical"
+        if event.kind is Kind.UNCONFIRMED:
+            return "Movement at home", "movement", "high"
+        if event.kind is Kind.VEHICLE:
+            return "Vehicle alert", f"vehicle_{event.entity_id}", "high"
+        return "Alarm", "status", "normal"
+
+    # ---- engine events ---------------------------------------------------
+
+    @callback
+    def handle(self, event: Event, message: str) -> None:
+        """React to something the engine reported."""
+        kind = event.kind
+        if kind is Kind.TRIGGERED:
+            self.alarm_started()
+        elif kind is Kind.REARMED or (
+            kind is Kind.DISARMED and event.previous is State.TRIGGERED
+        ):
+            self.alarm_stopped()
+
+        tell = (
+            kind
+            in (
+                Kind.TRIGGERED,
+                Kind.HAZARD,
+                Kind.UNCONFIRMED,
+                Kind.VEHICLE,
+                Kind.LATE_OPEN,
+                Kind.REARMED,
+            )
+            or (kind is Kind.ARMED and (event.zones or event.by == "presence"))
+            or (kind is Kind.DISARMED and event.previous is State.TRIGGERED)
+        )
+        title, tag, level = self._alert(event)
+        if self.hub.test_mode:
+            if tell or kind is Kind.PENDING:
+                self._pretend(title, message)
+            return
+        if tell:
+            self._spawn(self._push(title, message, tag=tag, level=level))
+        if kind is Kind.PENDING:
+            self._spawn(self._speak("Please disarm the alarm."))
+        elif kind is Kind.HAZARD:
+            self._spawn(self._speak(f"Warning. {message}."))
+
+    # ---- voice -----------------------------------------------------------
+
+    async def _speak(self, message: str) -> None:
+        calls = [
+            self._call(
+                "assist_satellite",
+                "announce",
+                {"entity_id": satellite, "message": message},
+            )
+            for satellite in self._usable(c.CONF_SATELLITES)
+        ]
+        speakers = self._usable(c.CONF_SPEAKERS)
+        if speakers and self._o[c.CONF_TTS]:
+            calls.append(
+                self._call(
+                    "tts",
+                    "speak",
+                    {
+                        "entity_id": self._o[c.CONF_TTS],
+                        "media_player_entity_id": speakers,
+                        "message": message,
+                    },
+                )
+            )
+        await asyncio.gather(*calls)
+
+    async def _raise_volume(self) -> None:
+        level = self._o[c.CONF_ALARM_VOLUME] / 100
+        calls = []
+        for speaker in self._usable(c.CONF_SPEAKERS):
+            state = self.hass.states.get(speaker)
+            before = state.attributes.get("volume_level") if state else None
+            if before is not None:
+                self._volumes.setdefault(speaker, before)
+            calls.append(
+                self._call(
+                    "media_player",
+                    "volume_set",
+                    {"entity_id": speaker, "volume_level": level},
+                )
+            )
+        await asyncio.gather(*calls)
+
+    # ---- the alarm itself ------------------------------------------------
+
+    @callback
+    def alarm_started(self) -> None:
+        """Start the escalating response."""
+        if self.hub.test_mode or (self._alarm and not self._alarm.done()):
+            return
+        self._alarm = self._spawn(self._sound())
+
+    @callback
+    def alarm_stopped(self, *, force: bool = False) -> None:
+        """Silence everything. `force` also covers a siren left on by a crash."""
+        if self._alarm is None and not force:
+            return
+        if self._alarm:
+            self._alarm.cancel()
+        if self.hub.test_mode:
+            return
+        self._cleanup = self._spawn(self._silence(self._alarm))
+        self._alarm = None
+
+    async def _sound(self) -> None:
+        voice, siren = self._o[c.CONF_VOICE_DELAY], self._o[c.CONF_SIREN_DELAY]
+        # A previous alarm may still be restoring lights and volume.
+        if self._cleanup and not self._cleanup.done():
+            await asyncio.wait([self._cleanup])
+        async with asyncio.TaskGroup() as group:
+            group.create_task(self._after(voice, self._talk()))
+            group.create_task(self._after(voice, self._flash()))
+            group.create_task(self._after(siren, self._wail()))
+
+    @staticmethod
+    async def _after(delay: float, coro: Coroutine[Any, Any, None]) -> None:
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            coro.close()
+            raise
+        await coro
+
+    async def _talk(self) -> None:
+        await self._raise_volume()
+        while True:
+            await self._speak("Alarm. Alarm. An intruder has been detected.")
+            await asyncio.sleep(SPEAK_EVERY)
+
+    async def _flash(self) -> None:
+        lights = self._usable(c.CONF_LIGHTS)
+        if not lights:
+            return
+        # Remember first, so the restore has something to go back to.
+        self._scene = await self._call(
+            "scene", "create", {"scene_id": SCENE, "snapshot_entities": lights}
+        )
+        colour = [x for x in lights if self._has_colour(x)]
+        plain = [x for x in lights if x not in colour]
+        while True:
+            await asyncio.gather(
+                *(
+                    self._call("light", "turn_on", data)
+                    for data in (
+                        {"entity_id": colour, "brightness": 255, "rgb_color": RED},
+                        {"entity_id": plain},
+                    )
+                    if data["entity_id"]
+                )
+            )
+            await asyncio.sleep(FLASH_GAP)
+            await self._call("light", "turn_off", {"entity_id": lights})
+            await asyncio.sleep(FLASH_GAP)
+
+    def _has_colour(self, entity_id: str) -> bool:
+        state = self.hass.states.get(entity_id)
+        modes = state.attributes.get("supported_color_modes") if state else None
+        return bool(set(modes or ()) & {"hs", "rgb", "rgbw", "rgbww", "xy"})
+
+    async def _wail(self) -> None:
+        # Repeat: some sirens stop on their own, and one may come back online.
+        while True:
+            await self._siren(True)
+            await asyncio.sleep(SIREN_EVERY)
+
+    async def _siren(self, on: bool) -> None:
+        service = "turn_on" if on else "turn_off"
+        # Try even unavailable ones when silencing: better a failed call than a
+        # siren nobody turned off.
+        await asyncio.gather(
+            *(
+                self._call(
+                    entity_id.split(".", 1)[0], service, {"entity_id": entity_id}
+                )
+                for entity_id in self._o[c.CONF_SIRENS]
+            )
+        )
+
+    async def _silence(self, alarm: asyncio.Task[None] | None) -> None:
+        if alarm:
+            await asyncio.wait([alarm])
+        await self._siren(False)
+        if self._scene:
+            self._scene = False
+            await self._call("scene", "turn_on", {"entity_id": f"scene.{SCENE}"})
+        volumes, self._volumes = self._volumes, {}
+        await asyncio.gather(
+            *(
+                self._call(
+                    "media_player",
+                    "volume_set",
+                    {"entity_id": speaker, "volume_level": level},
+                )
+                for speaker, level in volumes.items()
+            )
+        )
+
+    async def async_shutdown(self) -> None:
+        """Silence outputs before unloading."""
+        self.alarm_stopped()
+        if self._cleanup and not self._cleanup.done():
+            await asyncio.wait([self._cleanup], timeout=CALL_TIMEOUT)
+
+    # ---- privacy ---------------------------------------------------------
+
+    @callback
+    def privacy(self, on: bool) -> None:
+        """Blind the indoor cameras while people are home."""
+        if self.hub.test_mode:
+            return
+        switches = self._usable(c.CONF_PRIVACY_SWITCHES)
+        if switches:
+            self._spawn(
+                self._call(
+                    "switch", "turn_on" if on else "turn_off", {"entity_id": switches}
+                )
+            )
+        if self._o[c.CONF_CAMERA_POWER]:
+            cameras = [
+                camera
+                for camera in self._usable(c.CONF_CAMERAS)
+                if self.hass.states.get(camera).attributes.get("supported_features", 0)
+                & CameraEntityFeature.ON_OFF
+            ]
+            if cameras:
+                self._spawn(
+                    self._call(
+                        "camera",
+                        "turn_off" if on else "turn_on",
+                        {"entity_id": cameras},
+                    )
+                )
+
+    # ---- output test -----------------------------------------------------
+
+    async def async_test(self, output: str) -> None:
+        """Briefly run one output for real, even in test mode."""
+        if output == "phones":
+            await self._push("Perimeter", "This is a test alert.", tag="test")
+        elif output == "voice":
+            await self._speak("This is a test of the alarm system.")
+        elif output == "siren":
+            try:
+                await self._siren(True)
+                await asyncio.sleep(2)
+            finally:
+                await self._siren(False)
+        elif output == "lights" and (lights := self._usable(c.CONF_LIGHTS)):
+            await self._call(
+                "scene", "create", {"scene_id": SCENE, "snapshot_entities": lights}
+            )
+            await self._call("light", "turn_on", {"entity_id": lights})
+            await asyncio.sleep(2)
+            await self._call("scene", "turn_on", {"entity_id": f"scene.{SCENE}"})

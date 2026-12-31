@@ -1,0 +1,12 @@
+pytest-homeassistant-custom-component==0.13.375
+ruff==0.17.8
+# Pinned by Home Assistant 2026.10.4 for the components we depend on
+PyTurboJPEG==1.8.3
+gazetteer-matcher==1.1.0
+ha-ffmpeg==3.2.2
+habluetooth==7.1.2
+hassil==3.12.1
+home-assistant-intents==2026.10.6
+mutagen==1.48.1
+pymicro-vad==1.0.1
+pyspeex-noise==1.0.2

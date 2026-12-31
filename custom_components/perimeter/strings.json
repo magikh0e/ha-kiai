@@ -1,0 +1,260 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose your sensors",
+        "description": "Sensors are pre-filled from what Home Assistant knows about them. Check each list: an inside door, for example, belongs under interior sensors.\n\nPerimeter starts in test mode and will not sound anything until you turn that off.",
+        "data": {
+          "entry_sensors": "Entry doors",
+          "perimeter_sensors": "Windows and other openings",
+          "interior_sensors": "Interior sensors",
+          "hazard_sensors": "Hazard sensors",
+          "vehicle_sensors": "Vehicles"
+        },
+        "data_description": {
+          "entry_sensors": "Doors you come in through. Opening one starts the entry delay.",
+          "perimeter_sensors": "Openings nobody should use. These sound the alarm at once.",
+          "interior_sensors": "Motion sensors and inside doors. Watched only in away and vacation modes.",
+          "hazard_sensors": "Leak, smoke and gas sensors. Watched all the time. Not a replacement for real smoke alarms.",
+          "vehicle_sensors": "Alert your phone while the alarm is armed. Never sound the alarm."
+        }
+      }
+    },
+    "error": {
+      "no_sensors": "Pick at least one sensor.",
+      "duplicate_sensor": "Each sensor can only have one role."
+    },
+    "abort": {
+      "single_instance_allowed": "Perimeter is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Perimeter",
+        "menu_options": {
+          "sensors": "Sensors",
+          "timing": "Delays and arming",
+          "cameras": "Cameras and privacy",
+          "responses": "Alerts, voice, lights and sirens",
+          "presence": "When everyone leaves",
+          "health": "Device health",
+          "add_code": "Add a PIN",
+          "remove_code": "Remove PINs"
+        }
+      },
+      "sensors": {
+        "title": "Sensors",
+        "data": {
+          "entry_sensors": "Entry doors",
+          "perimeter_sensors": "Windows and other openings",
+          "interior_sensors": "Interior sensors",
+          "hazard_sensors": "Hazard sensors",
+          "vehicle_sensors": "Vehicles"
+        },
+        "data_description": {
+          "entry_sensors": "Doors you come in through. Opening one starts the entry delay.",
+          "perimeter_sensors": "Openings nobody should use. These sound the alarm at once.",
+          "interior_sensors": "Motion sensors and inside doors. Watched only in away and vacation modes.",
+          "hazard_sensors": "Leak, smoke and gas sensors. Watched all the time. Not a replacement for real smoke alarms.",
+          "vehicle_sensors": "Alert your phone while the alarm is armed. Never sound the alarm."
+        }
+      },
+      "timing": {
+        "title": "Delays and arming",
+        "data": {
+          "exit_delay": "Exit delay (away and vacation)",
+          "entry_delay_home": "Entry delay in home mode",
+          "entry_delay_night": "Entry delay in night mode",
+          "entry_delay_away": "Entry delay in away mode",
+          "entry_delay_vacation": "Entry delay in vacation mode",
+          "trigger_time": "How long the alarm sounds",
+          "confirm_motion": "Confirm movement with a second sensor",
+          "confirm_window": "Confirmation window",
+          "open_policy": "If something is open when arming",
+          "code_to_arm": "Ask for a PIN to arm"
+        },
+        "data_description": {
+          "confirm_motion": "The first interior sensor sends an alert. The alarm sounds when a different one also trips. If you only have one interior sensor, turn this off or movement alone will never sound the alarm.",
+          "trigger_time": "Afterwards the alarm arms itself again."
+        }
+      },
+      "cameras": {
+        "title": "Cameras and privacy",
+        "data": {
+          "cameras": "Cameras",
+          "retention_days": "Keep snapshots for",
+          "privacy_switches": "Privacy switches",
+          "camera_power": "Turn cameras off when people are home"
+        },
+        "data_description": {
+          "cameras": "Snapshots from the same area as the tripped sensor come first.",
+          "privacy_switches": "Turned on while the alarm is disarmed or armed with people home, and off when away.",
+          "camera_power": "Only affects cameras that support being turned off."
+        }
+      },
+      "responses": {
+        "title": "Alerts, voice, lights and sirens",
+        "data": {
+          "notify": "Phones",
+          "tts_entity": "Text-to-speech engine",
+          "speakers": "Speakers",
+          "satellites": "Voice assistants",
+          "alarm_volume": "Alarm volume",
+          "lights": "Lights to flash",
+          "sirens": "Sirens",
+          "voice_delay": "Voice and lights start after",
+          "siren_delay": "Sirens start after"
+        },
+        "data_description": {
+          "tts_entity": "Needed for speakers.",
+          "sirens": "Siren entities, or a switch that powers one."
+        }
+      },
+      "presence": {
+        "title": "When everyone leaves",
+        "data": {
+          "persons": "People",
+          "presence_action": "Action",
+          "presence_minutes": "Wait for"
+        },
+        "data_description": {
+          "presence_action": "The alarm is never disarmed automatically when someone returns."
+        }
+      },
+      "health": {
+        "title": "Device health",
+        "data": {
+          "offline_minutes": "Warn when offline for",
+          "low_battery": "Warn when battery is at or below"
+        }
+      },
+      "add_code": {
+        "title": "Add a PIN",
+        "description": "Once a PIN exists, disarming always needs one.",
+        "data": {
+          "name": "Name",
+          "pin": "PIN"
+        }
+      },
+      "remove_code": {
+        "title": "Remove PINs",
+        "description": "If you remove every PIN, anyone with access to Home Assistant can disarm.",
+        "data": {
+          "names": "Whose PINs to remove"
+        }
+      }
+    },
+    "error": {
+      "no_sensors": "Pick at least one sensor.",
+      "duplicate_sensor": "Each sensor can only have one role.",
+      "bad_pin": "Use at least 4 digits, numbers only.",
+      "bad_name": "Enter a name that is not already used.",
+      "pin_in_use": "That PIN is already used by someone else."
+    }
+  },
+  "selector": {
+    "open_policy": {
+      "options": {
+        "refuse": "Refuse to arm and say what is open",
+        "bypass": "Arm anyway and skip it until it is closed"
+      }
+    },
+    "presence_action": {
+      "options": {
+        "off": "Do nothing",
+        "remind": "Remind me to arm",
+        "arm": "Arm in away mode"
+      }
+    },
+    "mode": {
+      "options": {
+        "home": "Home",
+        "night": "Night",
+        "away": "Away",
+        "vacation": "Vacation"
+      }
+    },
+    "output": {
+      "options": {
+        "phones": "Phones",
+        "voice": "Voice",
+        "lights": "Lights",
+        "siren": "Siren"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "ready": {
+        "name": "Ready to arm"
+      },
+      "problem": {
+        "name": "Problem"
+      },
+      "hazard": {
+        "name": "Hazard"
+      }
+    },
+    "sensor": {
+      "last_event": {
+        "name": "Last event"
+      }
+    },
+    "switch": {
+      "test_mode": {
+        "name": "Test mode"
+      }
+    }
+  },
+  "services": {
+    "arm": {
+      "name": "Arm",
+      "description": "Arms the alarm, optionally skipping sensors that are open or offline.",
+      "fields": {
+        "mode": {
+          "name": "Mode",
+          "description": "How to arm."
+        },
+        "code": {
+          "name": "PIN",
+          "description": "Needed if a PIN is required to arm, or when changing modes."
+        },
+        "force": {
+          "name": "Arm anyway",
+          "description": "Skip open or offline sensors until they close."
+        }
+      }
+    },
+    "test_output": {
+      "name": "Test an output",
+      "description": "Briefly runs one real output, even in test mode. The siren sounds for about two seconds.",
+      "fields": {
+        "output": {
+          "name": "Output",
+          "description": "What to test."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_ready": {
+      "message": "Not armed. These need attention: {details}"
+    },
+    "alarm_active": {
+      "message": "Disarm the alarm first."
+    },
+    "wrong_code": {
+      "message": "Wrong or missing PIN."
+    },
+    "locked_out": {
+      "message": "Too many wrong PINs. Wait a minute and try again."
+    },
+    "disarm_first": {
+      "message": "Test mode can only be changed while disarmed."
+    },
+    "not_loaded": {
+      "message": "Perimeter is not running."
+    }
+  }
+}
