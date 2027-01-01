@@ -20,7 +20,7 @@ def calls(hass: HomeAssistant):
         "tts": ["speak"],
         "media_player": ["volume_set"],
         "switch": ["turn_on", "turn_off"],
-        "scene": ["create", "turn_on"],
+        "scene": ["apply", "create", "turn_on"],
     }
     return {
         f"{domain}.{name}": async_mock_service(hass, domain, name)

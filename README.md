@@ -57,6 +57,8 @@ The Monitor screen switches to the camera nearest whatever just tripped:
 - **Escalating response:** phones at once, then voice and flashing lights, then sirens.
   Lights and speaker volume go back to how they were. One failed device never stops the
   others.
+- **Buttons on phone alerts:** silence the noise, sound the alarm, or arm anyway without
+  opening the app. Disarming still takes your PIN, if you set one.
 - **Live view:** one camera entity that switches to the camera in the same area as the
   sensor that just tripped, armed or not. Put it on a wall tablet.
 - **Camera evidence:** three snapshots per camera, same-area camera first. The alert goes

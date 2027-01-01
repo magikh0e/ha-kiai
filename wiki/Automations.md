@@ -52,6 +52,7 @@ Everything Kiaʻi logs also fires `kiai_event`, with `kind`, `message`, `entity_
 | `hazard`, `hazard_clear` | Leak, smoke or gas |
 | `vehicle` | A vehicle sensor changed while armed |
 | `health` | A device is offline or low on battery |
+| `silenced` | Someone silenced the alarm from a phone. It is still on |
 | `lockout` | Too many wrong PINs |
 | `test_mode` | Test mode was changed |
 

@@ -53,6 +53,7 @@ from .engine import (
     Status,
 )
 from .evidence import Evidence, area_of
+from .phone_buttons import PhoneButtons
 from .responder import Responder
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,6 +66,7 @@ REFUSAL_TIME = 120  # seconds that "Arm anyway" is offered after a refusal
 SETTLED = frozenset(
     {Kind.ARMING, Kind.ARMED, Kind.DISARMED, Kind.PENDING, Kind.TRIGGERED}
 )
+ALARM_EDGES = frozenset({Kind.TRIGGERED, Kind.REARMED, Kind.DISARMED})
 MARKUP = re.compile(r"[\[\]<>|`\r\n]+")
 
 type KiaiConfigEntry = ConfigEntry[Hub]
@@ -139,7 +141,9 @@ class Hub:
         }
         self.evidence = Evidence(hass, self.options)
         self.responder = Responder(hass, self)
+        self.buttons = PhoneButtons(hass, self)
         self.test_mode = True
+        self.silenced = False
         self.log: list[dict[str, Any]] = []
         self.offline: dict[str, float] = {}
         self.low_battery: dict[str, float] = {}
@@ -161,6 +165,11 @@ class Hub:
         self._refusal: Refusal | None = None
         self._refusal_timer: CALLBACK_TYPE | None = None
         self._last_capture = 0.0
+
+    @staticmethod
+    def now() -> float:
+        """Return the time the engines go by."""
+        return _now()
 
     # ---- setup -----------------------------------------------------------
 
@@ -265,6 +274,12 @@ class Hub:
         if stored:
             self.test_mode = stored.get("test_mode", True)
             self.log = stored.get("log", [])
+            self.silenced = stored.get("silenced", False)
+            self.responder.load(stored.get("before", {}))
+            try:
+                self.buttons.load(stored.get("buttons", {}))
+            except AttributeError, KeyError, ValueError, TypeError:
+                _LOGGER.warning("Buttons on earlier alerts no longer work")
             saved = {c.MAIN: stored, **stored.get("zones", {})}
         for zone in self.zones:
             if zone.id not in saved:
@@ -276,6 +291,8 @@ class Hub:
                 _LOGGER.exception("Could not restore the alarm state; it is disarmed")
                 lost = True
         was_triggered = self.sounding
+        self.silenced = self.silenced and was_triggered
+        self._unsubs.append(self.buttons.async_listen())
 
         now = _now()
         events: list[tuple[Zone, Event]] = []
@@ -328,7 +345,9 @@ class Hub:
         await self.evidence.async_cleanup()
         self._check_health()
 
-        if was_triggered and not any(e.kind is Kind.TRIGGERED for _, e in events):
+        if (was_triggered or self.responder.owes) and not any(
+            e.kind is Kind.TRIGGERED for _, e in events
+        ):
             # Sirens and speakers may not be loaded yet during startup.
             self._unsubs.append(async_at_started(self.hass, self._resume))
         self._process(events)
@@ -396,11 +415,11 @@ class Hub:
 
     @callback
     def _resume(self, _: HomeAssistant) -> None:
-        if self.sounding:
+        if self.sounding and not self.silenced:
             # Restarted mid-alarm: carry on sounding.
             self.responder.alarm_started()
         else:
-            # It timed out while we were down; a siren may still be on.
+            # It ended or was silenced; a siren may still be on.
             self.responder.alarm_stopped(force=True)
 
     async def async_stop(self) -> None:
@@ -412,7 +431,16 @@ class Hub:
         self._cancel_presence()
         self._forget_refusal()
         await self.responder.async_shutdown()
+        await self.async_save()
+
+    async def async_save(self) -> None:
+        """Save everything that must survive a restart."""
         await self._store.async_save(self._dump())
+
+    @callback
+    def async_schedule_save(self) -> None:
+        """Save without waiting for it."""
+        self.hass.async_create_task(self.async_save())
 
     def _dump(self) -> dict[str, Any]:
         return {
@@ -426,6 +454,9 @@ class Hub:
                 for zone in self.zones[1:]
             },
             "test_mode": self.test_mode,
+            "silenced": self.silenced,
+            "buttons": self.buttons.dump(),
+            "before": self.responder.dump(),
             "log": self.log,
         }
 
@@ -567,13 +598,18 @@ class Hub:
 
     def skipping(self, refusal: Refusal) -> str:
         """Return the names of the sensors that arming anyway would skip."""
-        return self.names(
+        return self.names(self._blocking(refusal.plan))
+
+    @staticmethod
+    def _blocking(plan: Iterable[tuple[Zone, Mode]]) -> list[str]:
+        """Return the sensors that stand in the way of arming."""
+        return [
             entity_id
-            for zone, mode in refusal.plan
+            for zone, mode in plan
             if not zone.engine.is_set(mode)
             for found in zone.engine.blockers(mode)
             for entity_id in found
-        )
+        ]
 
     def ready_modes(self) -> list[Mode]:
         """Return the modes the house can be armed in without skipping anything."""
@@ -672,6 +708,9 @@ class Hub:
         if not force and (details := self._blockers(plan)):
             if not automatic:
                 self._refuse(Refusal(zone, mode, tuple(plan), owner, source))
+                if source is None:
+                    # An automation asked, so nobody is there to read the error.
+                    self._tell_refused([(zone, mode)], plan)
             raise ServiceValidationError(
                 translation_domain=c.DOMAIN,
                 translation_key="not_ready",
@@ -738,7 +777,77 @@ class Hub:
     def async_panic(self, by: str | None = None, zone: Zone | None = None) -> None:
         """Sound the alarm on request."""
         zone = zone or self.main
+        if zone.engine.state is State.TRIGGERED and self.silenced:
+            # Already an alarm, but a quiet one. Make it heard again.
+            self._process([(zone, Event(Kind.TRIGGERED, by=by))])
+            return
         self._process([(zone, e) for e in zone.engine.panic(_now(), by)])
+
+    # ---- buttons on phone alerts -----------------------------------------
+
+    @callback
+    def async_silence(self, zone: Zone, by: str) -> None:
+        """Stop the noise. The alarm itself goes on until it is disarmed."""
+        if self.silenced or not self.sounding:
+            return
+        self.silenced = True
+        by = MARKUP.sub(" ", by)
+        self._record("silenced", f"Silenced by {by}", zone=zone)
+        self.responder.silenced(
+            [z for z in self.zones if z.engine.state is State.TRIGGERED], by
+        )
+        self._changed()
+
+    def _needs_code(self, zones: Iterable[Zone]) -> bool:
+        """Return whether arming takes a PIN, which a button cannot ask for."""
+        return bool(self.options[c.CONF_CODES]) and (
+            self.options[c.CONF_CODE_TO_ARM]
+            or any(zone.engine.state is not State.DISARMED for zone in zones)
+        )
+
+    @callback
+    def async_arm_targets(
+        self, targets: list[tuple[Zone, Mode]], accepted: Iterable[str], by: str
+    ) -> None:
+        """Arm zones from an alert, skipping only the sensors it named."""
+        targets = [t for t in targets if t[0].engine.state is State.DISARMED]
+        if not targets:
+            return  # somebody was faster
+        if self._needs_code(zone for zone, _ in targets):
+            raise ServiceValidationError(
+                translation_domain=c.DOMAIN, translation_key="missing_code"
+            )
+        plan = self._full_plan(targets)
+        bypass = self.options[c.CONF_OPEN_POLICY] == c.POLICY_BYPASS
+        if not bypass and set(self._blocking(plan)) - set(accepted):
+            self._tell_refused(targets, plan)
+            return
+        for zone, mode in targets:
+            # Arming the house may have taken this zone along.
+            if zone.engine.state is State.DISARMED:
+                self._arm(zone, mode, force=True, by=by)
+        self.responder.armed([zone for zone, _ in targets])
+
+    def _full_plan(self, targets: list[tuple[Zone, Mode]]) -> list[tuple[Zone, Mode]]:
+        """Return the zones to arm, with any that follow the house."""
+        plan = list(targets)
+        for zone, mode in targets:
+            if zone.is_main:
+                named = {z.id for z, _ in targets}
+                followers = self._followers(mode, None, automatic=False)
+                plan += [(z, m) for z, m in followers if z.id not in named]
+        return plan
+
+    @callback
+    def _tell_refused(
+        self, targets: list[tuple[Zone, Mode]], plan: list[tuple[Zone, Mode]]
+    ) -> None:
+        """Say on the phones why it did not arm, with a way to do it anyway."""
+        buttons = self._arm_button(targets, "Arm anyway", self._blocking(plan))
+        self.responder.notice(
+            "Not armed", self._blockers(plan), level="high", buttons=buttons
+        )
+        self._changed()
 
     async def async_change_test_mode(
         self, on: bool, code: str | None = None, source: str | None = None
@@ -785,7 +894,7 @@ class Hub:
 
     @callback
     def _changed(self) -> None:
-        self.hass.async_create_task(self._store.async_save(self._dump()))
+        self.async_schedule_save()
         self._publish()
 
     @callback
@@ -839,6 +948,12 @@ class Hub:
             self._record(event.kind, message, event.entity_id, zone)
             if event.kind in SETTLED:
                 self._forget_refusal()
+            if event.kind in ALARM_EDGES:
+                # Silence is for one alarm only.
+                self.buttons.end_silence(zone)
+                self.silenced = (
+                    self.silenced and self.sounding and event.kind is not Kind.TRIGGERED
+                )
             if event.kind is Kind.UNCONFIRMED and self._repeated(event.entity_id):
                 continue
             self.responder.handle(zone, event, message)
@@ -972,6 +1087,20 @@ class Hub:
             self.hass, self.options[c.CONF_PRESENCE_MINUTES] * 60, self._all_left
         )
 
+    def _arm_button(
+        self,
+        targets: list[tuple[Zone, Mode]],
+        title: str,
+        accepted: Iterable[str] = (),
+    ) -> list[dict[str, Any]]:
+        """Return a button for disarmed zones, unless arming them takes a PIN."""
+        zones = [zone for zone, _ in targets]
+        if self._needs_code(zones) or any(
+            zone.engine.state is not State.DISARMED for zone in zones
+        ):
+            return []
+        return [self.buttons.arm(targets, title, accepted)]
+
     @callback
     def _all_left(self, _: datetime) -> None:
         self._presence_timer = None
@@ -983,7 +1112,9 @@ class Hub:
             self.responder.notice(
                 "Everyone has left",
                 f"Not armed: {names}." if self.split else "The alarm is not armed.",
+                buttons=self._arm_button(unguarded, "Arm now"),
             )
+            self._changed()
             return
         # Someone without a tracked phone may still be inside.
         cutoff = dt_util.utcnow() - timedelta(
@@ -1002,7 +1133,9 @@ class Hub:
                 self.responder.notice(
                     "Alarm not armed",
                     f"Everyone has left, but {state.name} saw recent movement.",
+                    buttons=self._arm_button(unguarded, "Arm anyway"),
                 )
+                self._changed()
                 return
         # Arming the house takes most zones with it. Then pick up the rest, such
         # as one that was disarmed on its own.

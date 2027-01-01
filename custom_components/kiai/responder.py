@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.components.camera import CameraEntityFeature
-from homeassistant.const import STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
+from homeassistant.core import Event as HAEvent
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.event import async_track_state_change_event
 
 from . import const as c
 from .engine import Event, Kind, State
@@ -21,14 +28,27 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-SCENE = "kiai_before_alarm"
 TEST_SCENE = "kiai_before_test"
 TEST_FLASHES = 3
 FLASH_GAP = 1.0
 SPEAK_EVERY = 20
 CALL_TIMEOUT = 15
 SIREN_EVERY = 30
+SAVE_TIMEOUT = 2
 RED = [255, 0, 0]
+LIGHT_LOOK = frozenset(
+    {
+        "brightness",
+        "color_mode",
+        "color_temp_kelvin",
+        "effect",
+        "hs_color",
+        "rgb_color",
+        "rgbw_color",
+        "rgbww_color",
+        "xy_color",
+    }
+)
 
 
 class Responder:
@@ -42,8 +62,9 @@ class Responder:
         self.hub = hub
         self._alarm: asyncio.Task[None] | None = None
         self._cleanup: asyncio.Task[None] | None = None
-        self._volumes: dict[str, float] = {}
-        self._scene = False
+        # Speaker volumes, and lights as scene entities.
+        self._before: dict[str, Any] = {}
+        self._waiting: CALLBACK_TYPE | None = None
 
     @property
     def _o(self) -> dict[str, Any]:
@@ -79,7 +100,12 @@ class Responder:
 
     @callback
     def _pretend(
-        self, title: str, message: str, tag: str, level: str = "normal"
+        self,
+        title: str,
+        message: str,
+        tag: str,
+        level: str = "normal",
+        buttons: Sequence[dict[str, Any]] = (),
     ) -> None:
         """Report instead of acting. Phones get it too, plainly marked."""
         persistent_notification.async_create(
@@ -90,7 +116,13 @@ class Responder:
         )
         # Never critical: a test must not break through silent mode.
         self._spawn(
-            self._push(f"TEST: {title}", message, tag=f"test_{tag}", level=level)
+            self._push(
+                f"TEST: {title}",
+                message,
+                tag=f"test_{tag}",
+                level=level,
+                buttons=buttons,
+            )
         )
 
     # ---- phones ----------------------------------------------------------
@@ -104,9 +136,12 @@ class Responder:
         level: str = "normal",
         image: str | None = None,
         quiet: bool = False,
+        buttons: Sequence[dict[str, Any]] = (),
     ) -> None:
         """Send to every phone. `level` is normal, high or critical."""
         data: dict[str, Any] = {"tag": f"kiai_{tag}"}
+        if buttons:
+            data["actions"] = list(buttons)
         if dashboard := self._o[c.CONF_DASHBOARD]:
             # Tapping the alert opens the panel. iPhones read `url`.
             data |= {"url": dashboard, "clickAction": dashboard}
@@ -162,13 +197,72 @@ class Responder:
         self._spawn(self._push(title, message, tag="state_lost", level="high"))
 
     @callback
-    def notice(self, title: str, message: str, *, level: str = "normal") -> None:
+    def notice(
+        self,
+        title: str,
+        message: str,
+        *,
+        level: str = "normal",
+        buttons: Sequence[dict[str, Any]] = (),
+    ) -> None:
         """Send a notification that is not about an intruder."""
         tag = title.lower().replace(" ", "_")
         if self.hub.test_mode:
-            self._pretend(title, message, tag)
+            self._pretend(title, message, tag, buttons=buttons)
             return
-        self._spawn(self._push(title, message, tag=tag, level=level))
+        self._spawn(self._push(title, message, tag=tag, level=level, buttons=buttons))
+
+    @callback
+    def armed(self, zones: Iterable[Zone]) -> None:
+        """Confirm arming to someone who only has the alert to go by."""
+        found: dict[str, list[str]] = {}
+        for zone in zones:
+            text = f"Armed ({zone.engine.mode})."
+            if zone.engine.state is State.ARMING:
+                delay = f"{self._o[c.CONF_EXIT_DELAY]:g}"
+                text = f"Arming ({zone.engine.mode}), leave within {delay} seconds."
+            found.setdefault(text, []).append(zone.name)
+        self.notice(
+            "Alarm set",
+            " ".join(
+                f"{', '.join(names)}: {text}" if self.hub.split else text
+                for text, names in found.items()
+            ),
+        )
+
+    @callback
+    def silenced(self, zones: Iterable[Zone], by: str) -> None:
+        """Stop the noise, and tell every phone who did it."""
+        self.alarm_stopped()
+        for zone in zones:
+            title, tag, _ = self._alert(zone, Event(Kind.TRIGGERED))
+            inside = f" in {zone.name}" if self.hub.split else ""
+            message = f"Silenced by {by}. The alarm{inside} is on until you disarm it."
+            if self.hub.test_mode:
+                self._pretend(title, message, tag)
+            else:
+                self._spawn(self._push(title, message, tag=tag))
+
+    @property
+    def _noisy(self) -> bool:
+        """Return whether an alarm makes any noise or light to stop."""
+        o = self._o
+        return bool(
+            o[c.CONF_SIRENS]
+            or o[c.CONF_LIGHTS]
+            or o[c.CONF_SATELLITES]
+            or (o[c.CONF_SPEAKERS] and o[c.CONF_TTS])
+        )
+
+    def _buttons(self, zone: Zone, event: Event) -> list[dict[str, Any]]:
+        """Return the buttons that make sense on an alert right now."""
+        if zone.engine.state is State.TRIGGERED:
+            if event.kind is Kind.HAZARD or self.hub.silenced or not self._noisy:
+                return []
+            return [self.hub.buttons.silence(zone)]
+        if event.kind in (Kind.PENDING, Kind.UNCONFIRMED, Kind.VEHICLE):
+            return [self.hub.buttons.panic(zone)]
+        return []
 
     @callback
     def lockout(self) -> None:
@@ -185,6 +279,9 @@ class Responder:
         if self.hub.test_mode:
             return
         title, tag, level = self._alert(zone, event)
+        if self.hub.silenced and zone.engine.state is State.TRIGGERED:
+            # This replaces the alert that said so.
+            message = f"{message}. Silenced, but on until you disarm it."
         self._spawn(
             self._push(
                 title,
@@ -193,6 +290,7 @@ class Responder:
                 level=level,
                 image=self.hub.evidence.link(name),
                 quiet=True,
+                buttons=self._buttons(zone, event),
             )
         )
 
@@ -242,6 +340,7 @@ class Responder:
             or (kind is Kind.DISARMED and event.previous is State.TRIGGERED)
         )
         title, tag, level = self._alert(zone, event)
+        buttons = self._buttons(zone, event) if tell else []
         if kind is Kind.DISARMED and event.previous is State.PENDING:
             # Home in time: "Disarm now" has been dealt with.
             end = "" if zone.is_main else f"_{zone.id}"
@@ -251,10 +350,12 @@ class Responder:
             if tell:
                 # A leak or smoke is real, whatever the alarm is doing.
                 urgent = "high" if kind is Kind.HAZARD else "normal"
-                self._pretend(title, message, tag, urgent)
+                self._pretend(title, message, tag, urgent, buttons)
             return
         if tell:
-            self._spawn(self._push(title, message, tag=tag, level=level))
+            self._spawn(
+                self._push(title, message, tag=tag, level=level, buttons=buttons)
+            )
         if kind is Kind.PENDING:
             place = zone.name if self.hub.split else "the alarm"
             self._spawn(self._speak(f"Please disarm {place}."))
@@ -289,20 +390,109 @@ class Responder:
 
     async def _raise_volume(self) -> None:
         level = self._o[c.CONF_ALARM_VOLUME] / 100
-        calls = []
-        for speaker in self._usable(c.CONF_SPEAKERS):
+        speakers = self._usable(c.CONF_SPEAKERS)
+        before = {}
+        for speaker in speakers:
             state = self.hass.states.get(speaker)
-            before = state.attributes.get("volume_level") if state else None
-            if before is not None:
-                self._volumes.setdefault(speaker, before)
-            calls.append(
+            if state and (volume := state.attributes.get("volume_level")) is not None:
+                before[speaker] = volume
+        await self._remember(before)
+        await asyncio.gather(
+            *(
                 self._call(
                     "media_player",
                     "volume_set",
                     {"entity_id": speaker, "volume_level": level},
                 )
+                for speaker in speakers
             )
-        await asyncio.gather(*calls)
+        )
+
+    # ---- putting things back ---------------------------------------------
+
+    async def _remember(self, before: dict[str, Any]) -> None:
+        """Save how devices were, before changing them.
+
+        After a restart they still show what the alarm did to them, so what was
+        saved first is what counts.
+        """
+        new = {e: value for e, value in before.items() if e not in self._before}
+        if not new:
+            return
+        self._before |= new
+        try:
+            async with asyncio.timeout(SAVE_TIMEOUT):
+                await self.hub.async_save()
+        except Exception as err:  # noqa: BLE001 - a full disk must not stop the alarm
+            _LOGGER.error("Could not save how devices were: %r", err)
+
+    @callback
+    def _back(self, entity_id: str) -> bool:
+        state = self.hass.states.get(entity_id)
+        return state is not None and state.state not in (
+            STATE_UNAVAILABLE,
+            STATE_UNKNOWN,
+        )
+
+    async def _put_back(self) -> None:
+        """Return devices to how they were. Offline ones follow when they return."""
+        ready = {e: v for e, v in self._before.items() if self._back(e)}
+        if ready:
+            lights = {e: v for e, v in ready.items() if isinstance(v, dict)}
+            calls = [
+                self._call(
+                    "media_player",
+                    "volume_set",
+                    {"entity_id": entity_id, "volume_level": value},
+                )
+                for entity_id, value in ready.items()
+                if entity_id not in lights
+            ]
+            if lights:
+                calls.append(self._call("scene", "apply", {"entities": lights}))
+            await asyncio.gather(*calls)
+            self._before = {e: v for e, v in self._before.items() if e not in ready}
+            self.hub.async_schedule_save()
+        self._wait_for_rest()
+
+    @callback
+    def _wait_for_rest(self) -> None:
+        self._stop_waiting()
+        if self._before:
+            self._waiting = async_track_state_change_event(
+                self.hass, list(self._before), self._returned
+            )
+
+    @callback
+    def _stop_waiting(self) -> None:
+        if self._waiting:
+            self._waiting()
+            self._waiting = None
+
+    @callback
+    def _returned(self, event: HAEvent[EventStateChangedData]) -> None:
+        # During an alarm this waits for its end.
+        if self._alarm is None and self._back(event.data["entity_id"]):
+            self._stop_waiting()
+            self._cleanup = self._spawn(self._after_cleanup(self._cleanup))
+
+    async def _after_cleanup(self, cleanup: asyncio.Task[None] | None) -> None:
+        if cleanup and not cleanup.done():
+            await asyncio.wait([cleanup])
+        await self._put_back()
+
+    @property
+    def owes(self) -> bool:
+        """Return whether devices still have to be put back."""
+        return bool(self._before)
+
+    def dump(self) -> dict[str, Any]:
+        """Return how devices were before the alarm changed them."""
+        return dict(self._before)
+
+    def load(self, data: dict[str, Any]) -> None:
+        """Restore a dump."""
+        self._before = dict(data)
 
     # ---- the alarm itself ------------------------------------------------
 
@@ -320,7 +510,7 @@ class Responder:
             return
         if self._alarm:
             self._alarm.cancel()
-        if self.hub.test_mode:
+        if self.hub.test_mode and not self.owes:
             return
         self._cleanup = self._spawn(self._silence(self._alarm))
         self._alarm = None
@@ -354,9 +544,15 @@ class Responder:
         lights = self._usable(c.CONF_LIGHTS)
         if not lights:
             return
-        # Remember first, so the restore has something to go back to.
-        self._scene = await self._call(
-            "scene", "create", {"scene_id": SCENE, "snapshot_entities": lights}
+        await self._remember(
+            {
+                light: {
+                    "state": state.state,
+                    **{k: v for k, v in state.attributes.items() if k in LIGHT_LOOK},
+                }
+                for light in lights
+                if (state := self.hass.states.get(light)) and self._back(light)
+            }
         )
         while True:
             await self._flash_once(lights)
@@ -406,26 +602,14 @@ class Responder:
         if alarm:
             await asyncio.wait([alarm])
         await self._siren(False)
-        if self._scene:
-            self._scene = False
-            await self._call("scene", "turn_on", {"entity_id": f"scene.{SCENE}"})
-        volumes, self._volumes = self._volumes, {}
-        await asyncio.gather(
-            *(
-                self._call(
-                    "media_player",
-                    "volume_set",
-                    {"entity_id": speaker, "volume_level": level},
-                )
-                for speaker, level in volumes.items()
-            )
-        )
+        await self._put_back()
 
     async def async_shutdown(self) -> None:
         """Silence outputs before unloading."""
         self.alarm_stopped()
         if self._cleanup and not self._cleanup.done():
             await asyncio.wait([self._cleanup], timeout=CALL_TIMEOUT)
+        self._stop_waiting()
 
     # ---- privacy ---------------------------------------------------------
 

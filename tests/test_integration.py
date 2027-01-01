@@ -231,13 +231,13 @@ async def test_full_break_in(hass: HomeAssistant, calls, freezer) -> None:
     assert push["data"]["push"]["sound"]["critical"] == 1
     assert calls["siren.turn_on"]
     assert calls["light.turn_on"][0].data["rgb_color"] == [255, 0, 0]
-    assert calls["scene.create"]
     assert calls["media_player.volume_set"][0].data["volume_level"] == 0.8
 
     await do(hass, "alarm_disarm")
     assert state(hass) == "disarmed"
     assert calls["siren.turn_off"]
-    assert calls["scene.turn_on"]
+    lights = calls["scene.apply"][-1].data["entities"]
+    assert lights == {"light.lamp": {"state": "on"}}
     assert calls["media_player.volume_set"][-1].data["volume_level"] == 0.3
 
 
@@ -305,7 +305,7 @@ async def test_test_mode_only_sends_marked_alerts(
     assert {name for name, made in calls.items() if made} == {"notify.mobile_app_phone"}
     for push in calls["notify.mobile_app_phone"]:
         assert push.data["title"].startswith("TEST: ")
-        assert push.data["data"].keys() == {"tag"}  # nothing critical
+        assert push.data["data"].keys() <= {"tag", "actions"}  # nothing critical
 
 
 async def test_light_test_is_visible_on_a_lit_lamp(hass: HomeAssistant, calls) -> None:
@@ -328,7 +328,7 @@ async def test_one_broken_output_does_not_stop_the_rest(
     for domain, name in (
         ("notify", "mobile_app_phone"),
         ("media_player", "volume_set"),
-        ("scene", "create"),
+        ("scene", "apply"),
         ("tts", "speak"),
     ):
         hass.services.async_register(domain, name, explode)
