@@ -1,6 +1,6 @@
 """Saved pictures can be looked back on."""
 
-import asyncio
+import time
 from http import HTTPStatus
 from pathlib import Path
 from unittest.mock import patch
@@ -95,7 +95,8 @@ async def wait_for(hass, count):
     for _ in range(200):
         if state(hass, SENSOR) == str(count):
             return
-        await asyncio.sleep(0.01)
+        # A timer would never fire while the clock is frozen.
+        await hass.async_add_executor_job(time.sleep, 0.01)
         await settle(hass)
     assert state(hass, SENSOR) == str(count)
 
