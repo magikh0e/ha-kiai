@@ -65,6 +65,24 @@ house.
 Home Assistant can't tell you it has stopped. Use an outside service that watches it and
 alerts you when it stops answering.
 
+## Afterwards
+
+About a minute after it is back, Kiaʻi tells your phones how long it was off, whether the
+alarm is armed, and which doors and windows are open now that were closed before:
+
+> **Back after an outage:** Kiaʻi was off from 2:10 AM to 2:45 AM (35 min). It looks like a
+> power cut or a crash. The alarm is armed (night). Open now, closed before: Lanai Door.
+
+- You get it after any power cut or crash, and when Home Assistant was shut down for five
+  minutes or more. An ordinary restart or update stays quiet.
+- Times are right to about a minute.
+- It can't know what happened in between. A door that was opened and closed again leaves no
+  trace.
+- If the internet is still down, it waits. While it does, it checks once a minute whether the
+  service that delivers alerts to your phone can be reached. The report is also under
+  **Notifications** and in the activity log.
+- You get it in test mode too, because the outage was real.
+
 ## Test it
 
 1. Unplug the main internet line and run `kiai.test_output` for `phones`. Check a phone on

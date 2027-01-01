@@ -5,7 +5,7 @@
     },
     "button": { "arm_anyway": { "default": "mdi:shield-alert" } },
     "camera": { "live_view": { "default": "mdi:cctv" } },
-    "sensor": { "countdown": { "default": "mdi:timer-sand" }, "last_event": { "default": "mdi:shield-search" } },
+    "sensor": { "countdown": { "default": "mdi:timer-sand" }, "last_event": { "default": "mdi:shield-search" }, "pictures": { "default": "mdi:image-multiple" } },
     "switch": { "test_mode": { "default": "mdi:test-tube" } }
   },
   "services": {

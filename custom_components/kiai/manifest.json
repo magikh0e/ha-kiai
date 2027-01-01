@@ -1,7 +1,7 @@
 {
   "domain": "kiai",
   "name": "Kiaʻi",
-  "after_dependencies": ["assist_satellite", "light", "lovelace", "media_player", "mobile_app", "notify", "scene", "siren", "tts"],
+  "after_dependencies": ["assist_satellite", "light", "lovelace", "media_player", "media_source", "mobile_app", "notify", "scene", "siren", "tts"],
   "codeowners": ["@magikh0e"],
   "config_flow": true,
   "dependencies": ["camera", "http", "persistent_notification"],
@@ -10,5 +10,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/magikh0e/ha-kiai/issues",
   "single_config_entry": true,
-  "version": "0.6.0"
+  "version": "0.7.0"
 }

@@ -63,10 +63,12 @@ The Monitor screen switches to the camera nearest whatever just tripped:
   sensor that just tripped, armed or not. Put it on a wall tablet.
 - **Camera evidence:** three snapshots per camera, same-area camera first. The alert goes
   out immediately and the picture follows. Pictures of you coming home are deleted when
-  you disarm in time.
+  you disarm in time. Look back at the rest on the dashboard or under **Media**.
 - **Privacy:** flip camera privacy switches, or turn cameras off, while people are home.
 - **Health checks** warn about offline or low-battery devices, and arming is refused when
   something is open or offline unless you choose to skip it.
+- **Outage reports:** after a power cut or crash, your phone hears how long Kiaʻi was off
+  and which doors are open now that were closed before.
 - **Presence:** remind you, or arm, when everyone leaves. It never disarms by itself.
 
 ## Install
@@ -162,7 +164,8 @@ can't ask for it, so do it in Kiaʻi's settings under **Test mode**.
 - Snapshots are stored in `/config/kiai_evidence`, not in the public `www` folder.
   They are included in backups and expire after 14 days by default. Links sent to phones
   work for 24 hours, or until Home Assistant restarts. Removing Kiaʻi leaves the pictures
-  behind, so delete that folder yourself.
+  behind, so delete that folder yourself. Anyone who can log in to Home Assistant can look
+  at them.
 
 ## Development
 

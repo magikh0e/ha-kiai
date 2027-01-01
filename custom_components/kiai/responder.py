@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+OUTAGE = "Back after an outage"
 TEST_SCENE = "kiai_before_test"
 TEST_FLASHES = 3
 FLASH_GAP = 1.0
@@ -137,8 +138,11 @@ class Responder:
         image: str | None = None,
         quiet: bool = False,
         buttons: Sequence[dict[str, Any]] = (),
-    ) -> None:
-        """Send to every phone. `level` is normal, high or critical."""
+    ) -> bool | None:
+        """Send to every phone. `level` is normal, high or critical.
+
+        Returns None if every phone failed. True is no proof that it arrived.
+        """
         data: dict[str, Any] = {"tag": f"kiai_{tag}"}
         if buttons:
             data["actions"] = list(buttons)
@@ -159,7 +163,7 @@ class Responder:
             data["push"] = {"interruption-level": "time-sensitive"}
         if image:
             data["image"] = image
-        await asyncio.gather(
+        sent = await asyncio.gather(
             *(
                 self._call(
                     "notify",
@@ -169,6 +173,7 @@ class Responder:
                 for service in self._o[c.CONF_NOTIFY]
             )
         )
+        return True if any(sent) or not sent else None
 
     async def _clear(self, tag: str) -> None:
         """Take back an alert that no longer matters."""
@@ -195,6 +200,19 @@ class Responder:
             self.hass, message, title=title, notification_id="kiai_state_lost"
         )
         self._spawn(self._push(title, message, tag="state_lost", level="high"))
+
+    @callback
+    def outage_noted(self, message: str) -> None:
+        """Show an outage in Home Assistant, whether phones can be reached or not."""
+        persistent_notification.async_create(
+            self.hass, message, title=OUTAGE, notification_id="kiai_outage"
+        )
+
+    async def outage(self, message: str, *, urgent: bool) -> bool | None:
+        """Tell the phones about an outage. It is real, so test mode is no matter."""
+        return await self._push(
+            OUTAGE, message, tag="outage", level="high" if urgent else "normal"
+        )
 
     @callback
     def notice(

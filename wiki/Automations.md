@@ -12,6 +12,7 @@
 | `binary_sensor.kiai_hazard` | On while a leak, smoke or gas sensor is on |
 | `sensor.kiai_countdown` | When the exit or entry delay runs out |
 | `sensor.kiai_last_event` | The last 20 events in `history` |
+| `sensor.kiai_pictures` | How many pictures are saved. The newest six occasions are in `latest`, with links that work for two hours |
 | `switch.kiai_test_mode` | Can only be changed while everything is disarmed. With PINs, turn it on in Kiaʻi's settings or with `kiai.set_test_mode` |
 | `camera.kiai_live_view` | `source`, `sensor` and `since` |
 
@@ -53,6 +54,7 @@ Everything Kiaʻi logs also fires `kiai_event`, with `kind`, `message`, `entity_
 | `vehicle` | A vehicle sensor changed while armed |
 | `health` | A device is offline or low on battery |
 | `silenced` | Someone silenced the alarm from a phone. It is still on |
+| `outage` | Kiaʻi is back after a power cut, crash or long shutdown |
 | `lockout` | Too many wrong PINs |
 | `test_mode` | Test mode was changed |
 

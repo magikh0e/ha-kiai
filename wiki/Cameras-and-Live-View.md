@@ -34,6 +34,17 @@ takes three pictures from each camera, nearest first. None are taken in test mod
 - They're deleted after 14 days by default, and they are included in backups.
 - If you come home and disarm in time, the pictures of you are deleted.
 
+### Look back at them
+
+The **Monitor** screen of the [example dashboard](Dashboards.md) shows the newest six
+occasions. Tap one for all its pictures. Everything that is still saved is under
+**Media → Kiaʻi**, with a folder for each time. An entry delay and the alarm that follows
+share one.
+
+Pictures from before version 0.7.0 are there too, under **Other pictures**.
+
+Anyone who can log in to your Home Assistant can look at them.
+
 ## Privacy
 
 - **Privacy switches** are turned on while the alarm is disarmed or people are home, and

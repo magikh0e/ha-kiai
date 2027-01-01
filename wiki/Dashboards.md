@@ -22,7 +22,7 @@ three screens and uses only built-in cards.
 
 - **Alarm:** the alarm panel, your zones, system health and the activity log.
 - **Monitor:** a large live view that follows the action, with the alarm beside it. It
-  suits a tablet on the wall.
+  suits a tablet on the wall. Saved pictures are below it once there are any.
 - **Sensors:** what is open or active now, then every sensor. Open it with **All sensors** on
   the Alarm screen.
 

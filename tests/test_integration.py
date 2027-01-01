@@ -428,6 +428,17 @@ async def test_offline_sensor_warns_once(hass: HomeAssistant, calls, freezer) ->
     assert state(hass, "binary_sensor.kiai_problem") == "on"
 
 
+async def test_problems_stay_in_the_log_after_a_crash(
+    hass: HomeAssistant, calls, freezer, hass_storage
+) -> None:
+    entry = await setup(hass, **OUTPUTS)
+    await change(hass, KITCHEN, "unavailable")
+    await forward(hass, freezer, 60)
+    await forward(hass, freezer, 601)
+    saved = hass_storage[f"kiai.{entry.entry_id}"]["data"]["log"]
+    assert saved[0]["message"] == "Offline: kitchen"
+
+
 async def test_unplugged_camera_is_not_a_problem(
     hass: HomeAssistant, calls, freezer
 ) -> None:

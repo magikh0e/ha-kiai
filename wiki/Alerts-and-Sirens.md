@@ -21,7 +21,8 @@ A phone appears in the list once it has the Home Assistant app with notification
 | An entry door opened and the delay is running ("Disarm now") | High priority |
 | Unconfirmed movement, a vehicle, too many wrong PINs, device problems while armed, lost alarm state | High priority |
 | Not armed because something is open | High priority |
-| Armed with something skipped, armed again after an alarm, device problems while disarmed | Normal |
+| Back after an [outage](Staying-Online.md), with something armed or newly open | High priority |
+| Armed with something skipped, armed again after an alarm, device problems while disarmed, back after any other outage | Normal |
 
 **Disarm now** disappears when you disarm in time. If you don't, the alarm alert takes its place.
 

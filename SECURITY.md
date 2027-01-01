@@ -21,7 +21,7 @@ release only.
 
 - A Home Assistant administrator can change or remove anything, PINs included.
 - Anyone who can sign in to Home Assistant can control the devices Kiaʻi listens to and
-  sounds, such as turning a siren off directly.
+  sounds, such as turning a siren off directly. They can also look at the saved pictures.
 - Home Assistant records each PIN as it is typed in its own database, so a copy of the database
   or a backup can contain it. See [PINs in the database](docs/setup.md#pins-in-the-database).
 - A thief who has your PIN can disarm in time, and that deletes the pictures taken on the way in.

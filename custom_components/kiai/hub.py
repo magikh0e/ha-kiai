@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -52,7 +53,8 @@ from .engine import (
     State,
     Status,
 )
-from .evidence import Evidence, area_of
+from .evidence import Evidence, Moment, area_of
+from .outage import Outage
 from .phone_buttons import PhoneButtons
 from .responder import Responder
 
@@ -96,6 +98,8 @@ class Zone:
     # Pictures of an entry delay, deleted if it turns out to be a homecoming.
     session_files: list[str] = field(default_factory=list)
     trips: int = 0
+    # Groups the pictures of one entry delay and the alarm that follows.
+    moment: str | None = None
 
     @property
     def is_main(self) -> bool:
@@ -142,6 +146,7 @@ class Hub:
         self.evidence = Evidence(hass, self.options)
         self.responder = Responder(hass, self)
         self.buttons = PhoneButtons(hass, self)
+        self.outage = Outage(hass, self)
         self.test_mode = True
         self.silenced = False
         self.log: list[dict[str, Any]] = []
@@ -342,6 +347,7 @@ class Hub:
                 self.hass, self.evidence.async_cleanup, timedelta(hours=6)
             )
         )
+        await self.evidence.async_load()
         await self.evidence.async_cleanup()
         self._check_health()
 
@@ -351,6 +357,7 @@ class Hub:
             # Sirens and speakers may not be loaded yet during startup.
             self._unsubs.append(async_at_started(self.hass, self._resume))
         self._process(events)
+        await self.outage.async_start()
         if lost:
             self._unsubs.append(async_at_started(self.hass, self._state_lost))
         blinds = [*self.options[c.CONF_PRIVACY_SWITCHES]]
@@ -366,6 +373,7 @@ class Hub:
     def _state_lost(self, _: HomeAssistant) -> None:
         """Say so when the alarm may have been armed and no longer is."""
         self._record("state_lost", "The saved alarm state was lost")
+        self.async_schedule_save()
         self.responder.state_lost()
         self._publish()
 
@@ -431,6 +439,7 @@ class Hub:
         self._cancel_presence()
         self._forget_refusal()
         await self.responder.async_shutdown()
+        await self.outage.async_stop()
         await self.async_save()
 
     async def async_save(self) -> None:
@@ -560,6 +569,7 @@ class Hub:
         if owner is None:
             if self._lockout.failed(source, _now()):
                 self._record("lockout", "Too many wrong PINs")
+                self.async_schedule_save()
                 self.responder.lockout()
             raise ServiceValidationError(
                 translation_domain=c.DOMAIN, translation_key="wrong_code"
@@ -916,6 +926,12 @@ class Hub:
         self.log = [item, *self.log][:LOG_SIZE]
         self.hass.bus.async_fire(c.EVENT, item)
 
+    @callback
+    def note(self, kind: str, message: str) -> None:
+        """Log something that is not about a sensor."""
+        self._record(kind, message)
+        self._changed()
+
     def _describe(self, zone: Zone, event: Event) -> str:
         name = self.name(event.entity_id)
         mode = f"{zone.engine.mode}" if zone.engine.mode else ""
@@ -960,6 +976,8 @@ class Hub:
             if event.kind is Kind.TRIGGERED:
                 zone.trips += 1
                 zone.session_files = []
+            if event.kind in (Kind.DISARMED, Kind.REARMED):
+                zone.moment = None
             if event.kind is Kind.DISARMED:
                 self._end_session(zone)
             elif event.kind in CAPTURE_ON:
@@ -989,6 +1007,16 @@ class Hub:
             return
         self._last_capture = now
         trips = zone.trips
+        if event.kind is not Kind.UNCONFIRMED:
+            zone.moment = zone.moment or uuid.uuid4().hex
+        about: Moment = {
+            "id": zone.moment or uuid.uuid4().hex,
+            "time": dt_util.utcnow().isoformat(),
+            "kind": event.kind.value,
+            "message": message,
+            "zone": zone.name if self.split else None,
+            "files": [],
+        }
 
         async def run() -> None:
             files = await self.evidence.async_capture(event.entity_id)
@@ -1000,10 +1028,12 @@ class Hub:
                 pass  # it became an alarm, so these are evidence: keep them
             elif zone.engine.state is State.PENDING:
                 zone.session_files += files
-                self._changed()
             else:
                 # Someone came home and disarmed while the camera was busy.
                 await self.evidence.async_delete(files)
+                return
+            await self.evidence.async_add({**about, "files": files})
+            self._changed()
 
         self.entry.async_create_background_task(self.hass, run(), "kiai_capture")
 
@@ -1012,7 +1042,11 @@ class Hub:
         files, zone.session_files = zone.session_files, []
         if files:
             # An ordinary homecoming: do not keep pictures of the household.
-            self.hass.async_create_task(self.evidence.async_delete(files))
+            self.hass.async_create_task(self._delete_pictures(files))
+
+    async def _delete_pictures(self, files: list[str]) -> None:
+        await self.evidence.async_delete(files)
+        self._publish()
 
     @callback
     def _apply_privacy(self, events: list[tuple[Zone, Event]]) -> None:
@@ -1182,6 +1216,7 @@ class Hub:
                 lines.append(f"Low battery: {self.names(low)}")
             message = ". ".join(lines)
             self._record("health", message)
+            self.async_schedule_save()
             self.responder.notice(
                 "Security sensor problem",
                 message,
@@ -1221,3 +1256,5 @@ class Hub:
     async def async_forget(self) -> None:
         """Delete saved state when the integration is removed."""
         await self._store.async_remove()
+        await self.outage.async_forget()
+        await self.evidence.async_forget()

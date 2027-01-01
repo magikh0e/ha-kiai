@@ -1037,6 +1037,85 @@ views:
         columns: full
   - type: grid
     column_span: 3
+    visibility:
+    - condition: numeric_state
+      entity: sensor.kiai_pictures
+      above: 0
+    cards:
+    - type: heading
+      heading: Saved pictures
+      icon: mdi:image-multiple
+      tap_action:
+        action: navigate
+        navigation_path: /media-browser/browser/app%2Cmedia-source%3A%2F%2Fkiai
+    - type: markdown
+      show_empty: false
+      content: |-
+        {% for m in (state_attr('sensor.kiai_pictures','latest') or [])[0:1] -%}
+        <a href="/media-browser/browser/app%2Cmedia-source%3A%2F%2Fkiai/%2Cmedia-source%3A%2F%2Fkiai%2F{{ m.id }}"><img src="{{ m.image }}" width="100%" alt="Saved picture"></a>
+
+        **{{ m.message | regex_replace('[\\[\\]<>|`*]',' ') | escape }}**
+        {{ (m.time | as_datetime | as_local).strftime('%b %-d, %-I:%M&nbsp;%p') }} · {{ m.count }} picture{{ 's' if m.count != 1 }}
+        {%- endfor %}
+      grid_options:
+        columns: 6
+    - type: markdown
+      show_empty: false
+      content: |-
+        {% for m in (state_attr('sensor.kiai_pictures','latest') or [])[1:2] -%}
+        <a href="/media-browser/browser/app%2Cmedia-source%3A%2F%2Fkiai/%2Cmedia-source%3A%2F%2Fkiai%2F{{ m.id }}"><img src="{{ m.image }}" width="100%" alt="Saved picture"></a>
+
+        **{{ m.message | regex_replace('[\\[\\]<>|`*]',' ') | escape }}**
+        {{ (m.time | as_datetime | as_local).strftime('%b %-d, %-I:%M&nbsp;%p') }} · {{ m.count }} picture{{ 's' if m.count != 1 }}
+        {%- endfor %}
+      grid_options:
+        columns: 6
+    - type: markdown
+      show_empty: false
+      content: |-
+        {% for m in (state_attr('sensor.kiai_pictures','latest') or [])[2:3] -%}
+        <a href="/media-browser/browser/app%2Cmedia-source%3A%2F%2Fkiai/%2Cmedia-source%3A%2F%2Fkiai%2F{{ m.id }}"><img src="{{ m.image }}" width="100%" alt="Saved picture"></a>
+
+        **{{ m.message | regex_replace('[\\[\\]<>|`*]',' ') | escape }}**
+        {{ (m.time | as_datetime | as_local).strftime('%b %-d, %-I:%M&nbsp;%p') }} · {{ m.count }} picture{{ 's' if m.count != 1 }}
+        {%- endfor %}
+      grid_options:
+        columns: 6
+    - type: markdown
+      show_empty: false
+      content: |-
+        {% for m in (state_attr('sensor.kiai_pictures','latest') or [])[3:4] -%}
+        <a href="/media-browser/browser/app%2Cmedia-source%3A%2F%2Fkiai/%2Cmedia-source%3A%2F%2Fkiai%2F{{ m.id }}"><img src="{{ m.image }}" width="100%" alt="Saved picture"></a>
+
+        **{{ m.message | regex_replace('[\\[\\]<>|`*]',' ') | escape }}**
+        {{ (m.time | as_datetime | as_local).strftime('%b %-d, %-I:%M&nbsp;%p') }} · {{ m.count }} picture{{ 's' if m.count != 1 }}
+        {%- endfor %}
+      grid_options:
+        columns: 6
+    - type: markdown
+      show_empty: false
+      content: |-
+        {% for m in (state_attr('sensor.kiai_pictures','latest') or [])[4:5] -%}
+        <a href="/media-browser/browser/app%2Cmedia-source%3A%2F%2Fkiai/%2Cmedia-source%3A%2F%2Fkiai%2F{{ m.id }}"><img src="{{ m.image }}" width="100%" alt="Saved picture"></a>
+
+        **{{ m.message | regex_replace('[\\[\\]<>|`*]',' ') | escape }}**
+        {{ (m.time | as_datetime | as_local).strftime('%b %-d, %-I:%M&nbsp;%p') }} · {{ m.count }} picture{{ 's' if m.count != 1 }}
+        {%- endfor %}
+      grid_options:
+        columns: 6
+    - type: markdown
+      show_empty: false
+      content: |-
+        {% for m in (state_attr('sensor.kiai_pictures','latest') or [])[5:6] -%}
+        <a href="/media-browser/browser/app%2Cmedia-source%3A%2F%2Fkiai/%2Cmedia-source%3A%2F%2Fkiai%2F{{ m.id }}"><img src="{{ m.image }}" width="100%" alt="Saved picture"></a>
+
+        **{{ m.message | regex_replace('[\\[\\]<>|`*]',' ') | escape }}**
+        {{ (m.time | as_datetime | as_local).strftime('%b %-d, %-I:%M&nbsp;%p') }} · {{ m.count }} picture{{ 's' if m.count != 1 }}
+        {%- endfor %}
+      grid_options:
+        columns: 6
+  - type: grid
+    column_span: 3
     cards:
     - type: heading
       heading: All cameras
